@@ -88,6 +88,10 @@ export default function ProjectTasksTab({
     permissions.canDeleteTask &&
     canManageProjectTasks;
 
+  const canDragTasks =
+    permissions.canChangeTaskStatus &&
+    canManageProjectTasks;
+
   const [selectedTask, setSelectedTask] =
     useState<Task | null>(null);
 
@@ -769,6 +773,7 @@ export default function ProjectTasksTab({
             status="todo"
             tasks={projectTasks}
             onTaskClick={setSelectedTask}
+            canDrag={canDragTasks}
             onAddTask={
               canCreateTask
                 ? () => openTaskModal("todo")
@@ -786,6 +791,7 @@ export default function ProjectTasksTab({
             status="in_progress"
             tasks={projectTasks}
             onTaskClick={setSelectedTask}
+            canDrag={canDragTasks}
             onAddTask={
               canCreateTask
                 ? () => openTaskModal("in_progress")
@@ -803,6 +809,7 @@ export default function ProjectTasksTab({
             status="review"
             tasks={projectTasks}
             onTaskClick={setSelectedTask}
+            canDrag={canDragTasks}
             onAddTask={
               canCreateTask
                 ? () => openTaskModal("review")
@@ -820,6 +827,7 @@ export default function ProjectTasksTab({
             status="done"
             tasks={projectTasks}
             onTaskClick={setSelectedTask}
+            canDrag={canDragTasks}
             onAddTask={
               canCreateTask
                 ? () => openTaskModal("done")
@@ -850,6 +858,7 @@ export default function ProjectTasksTab({
       <TaskDrawer
         task={selectedTask}
         onClose={handleCloseDrawer}
+        readOnly={!canManageProjectTasks}
         onEdit={
           canEditTask
             ? (task) => {

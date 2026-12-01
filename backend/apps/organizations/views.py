@@ -54,11 +54,13 @@ class UnitViewSet(viewsets.ModelViewSet):
 
         # Temel org izolasyonu
         queryset = Unit.objects.filter(organization=user.organization)
+        scope = self.request.query_params.get('scope')
 
-        # Görünürlük filtresi: Captain tümünü görür, diğerleri kendi dalını görür.
-        visible_ids = get_visible_unit_ids(user)
-        if visible_ids is not None:
-            queryset = queryset.filter(id__in=visible_ids)
+        # ?scope=all veya tekil görüntüleme (retrieve) ile organizasyondaki tüm birimler salt okunur listelenebilir
+        if scope != 'all' and self.action != 'retrieve':
+            visible_ids = get_visible_unit_ids(user)
+            if visible_ids is not None:
+                queryset = queryset.filter(id__in=visible_ids)
 
         return queryset.select_related('parent').order_by('parent__id', 'name')
 

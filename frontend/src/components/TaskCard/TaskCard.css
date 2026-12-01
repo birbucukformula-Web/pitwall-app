@@ -23,6 +23,10 @@
     rgba(0, 0, 0, 0.07);
 }
 
+.task-card-readonly {
+  cursor: pointer;
+}
+
 /* =========================
    DRAG
 ========================= */
@@ -215,28 +219,31 @@
 
 .priority {
   display: inline-block;
-  margin-bottom: 6px;
-  padding: 2px 4px;
+  margin-bottom: 8px;
+  padding: 4px 8px;
 
-  border-radius: 3px;
+  border-radius: 4px;
 
-  font-size: 8px;
+  color: #ffffff;
+  font-size: 10px;
   font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
 }
 
 .priority-high {
-  background: #fff0f1;
-  color: #d6202f;
+  background: #dc2626;
+  color: #ffffff;
 }
 
 .priority-medium {
-  background: #fff8e9;
-  color: #bb7b12;
+  background: #ca8a04;
+  color: #ffffff;
 }
 
 .priority-low {
-  background: var(--surface-soft);
-  color: var(--text-muted);
+  background: #16a34a;
+  color: #ffffff;
 }
 
 /* =========================

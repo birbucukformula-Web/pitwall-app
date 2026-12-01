@@ -20,6 +20,7 @@ type TaskCardProps = {
   onClick?: () => void;
   onDelete?: () => void;
   isOverlay?: boolean;
+  canDrag?: boolean;
 };
 
 export default function TaskCard({
@@ -27,6 +28,7 @@ export default function TaskCard({
   onClick,
   onDelete,
   isOverlay = false,
+  canDrag = true,
 }: TaskCardProps) {
   const [showMenu, setShowMenu] = useState(false);
 
@@ -64,7 +66,7 @@ export default function TaskCard({
     isDragging,
   } = useSortable({
     id: task.id,
-    disabled: isOverlay,
+    disabled: isOverlay || !canDrag,
 
     data: {
       type: "task",
@@ -103,10 +105,10 @@ export default function TaskCard({
       style={style}
       className={`task-card ${isDragging ? "task-card-dragging" : ""
         } ${isOverlay ? "task-card-overlay" : ""
-        }`}
+        } ${!canDrag ? "task-card-readonly" : ""}`}
       onClick={handleTaskClick}
-      {...(!isOverlay ? attributes : {})}
-      {...(!isOverlay ? listeners : {})}
+      {...(!isOverlay && canDrag ? attributes : {})}
+      {...(!isOverlay && canDrag ? listeners : {})}
     >
       <div className="task-top">
         <span className="department">

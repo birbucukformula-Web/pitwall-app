@@ -15,7 +15,7 @@ import type {
 } from "../../types/task";
 
 import TaskCard from "../TaskCard/TaskCard";
-import { compareTasksByDueDate } from "../../utils/taskSort";
+import { compareTasksByPriority } from "../../utils/taskSort";
 
 import "./KanbanColumn.css";
 
@@ -30,6 +30,7 @@ type KanbanColumnProps = {
 
   onAddTask?: () => void;
   onDeleteTask?: (task: Task) => void;
+  canDrag?: boolean;
 };
 
 export default function KanbanColumn({
@@ -39,6 +40,7 @@ export default function KanbanColumn({
   onTaskClick,
   onAddTask,
   onDeleteTask,
+  canDrag = true,
 }: KanbanColumnProps) {
   const {
     setNodeRef,
@@ -58,12 +60,7 @@ export default function KanbanColumn({
         (task) =>
           task.status === status,
       )
-      .sort((a, b) => {
-        if (a.order !== b.order) {
-          return a.order - b.order;
-        }
-        return compareTasksByDueDate(a, b);
-      });
+      .sort(compareTasksByPriority);
 
   const taskIds =
     filteredTasks.map(
@@ -126,6 +123,7 @@ export default function KanbanColumn({
                   ? () => onDeleteTask(task)
                   : undefined
               }
+              canDrag={canDrag}
             />
           ))}
 

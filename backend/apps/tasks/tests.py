@@ -303,4 +303,25 @@ class RoleBasedAccessTests(TestCase):
         del_forbidden = self.client.delete(f'/api/v1/tasks/{task_id}/subtasks/{first_sub_id}/')
         self.assertEqual(del_forbidden.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_cross_department_readonly_board_and_write_protection(self):
+        """Lead/Member başka departmanın ?unit= görevlerini görüntüleyebilir ama değiştiremez."""
+        self.client.force_authenticate(user=self.lead_gomulu)
+
+        # Başka daldaki Web birimini ?unit= ile görüntüleyebilmeli
+        read_res = self.client.get(f'/api/v1/tasks/?unit={self.web.id}')
+        self.assertEqual(read_res.status_code, status.HTTP_200_OK)
+        titles = [t['title'] for t in read_res.data]
+        self.assertIn("Web Görevi", titles)
+
+        # Ancak Web birimine görev oluşturamamalı (403)
+        create_res = self.client.post('/api/v1/tasks/', {
+            'title': 'Yetkisiz Web Görevi',
+            'unit': self.web.id,
+        })
+        self.assertEqual(create_res.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Web görevini güncelleyememeli (403 veya 404)
+        patch_res = self.client.patch(f'/api/v1/tasks/{self.task_web.id}/', {'status': 'done'})
+        self.assertIn(patch_res.status_code, [status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND])
+
 

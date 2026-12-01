@@ -27,3 +27,12 @@ export function compareTasksByDueDate(a: Task, b: Task): number {
   }
   return a.id - b.id;
 }
+
+export function compareTasksByPriority(a: Task, b: Task): number {
+  const priorityDiff =
+    (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
+  if (priorityDiff !== 0) {
+    return priorityDiff;
+  }
+  return compareTasksByDueDate(a, b);
+}

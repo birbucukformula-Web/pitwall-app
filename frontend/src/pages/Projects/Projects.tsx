@@ -2,14 +2,18 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { authApi } from "../../api/auth";
 import { metadataApi } from "../../api/metadata";
+import { getPermissions } from "../../utils/permissions";
 
 import {
   ChevronDown,
   ArrowRight,
+  Eye,
   Layers3,
   FolderOpen,
   CheckSquare,
+  Lock,
   Users,
 } from "lucide-react";
 
@@ -28,41 +32,51 @@ type UnitNode = {
 
 type UnitData = Omit<UnitNode, "children">;
 
-function buildTree(
-  units: UnitData[],
-  parentId: number | null = null
-): UnitNode[] {
-  return units
-    .filter(
-      (unit) => (unit.parent ?? null) === parentId
-    )
-    .map((unit) => ({
-      id: unit.id,
-      name: unit.name,
-      code: unit.code || "",
-      description:
-        unit.description || unit.code || "Birim",
-      parent: unit.parent ?? null,
-      task_count: unit.task_count ?? 0,
-      member_count: unit.member_count ?? 0,
-      children: buildTree(units, unit.id),
-    }));
+function buildTree(units: UnitData[]): UnitNode[] {
+  const idSet = new Set(units.map((unit) => unit.id));
+
+  const build = (parentId: number | null): UnitNode[] =>
+    units
+      .filter((unit) => {
+        const unitParent = unit.parent ?? null;
+        if (parentId === null) {
+          return unitParent === null || !idSet.has(unitParent);
+        }
+        return unitParent === parentId;
+      })
+      .map((unit) => ({
+        id: unit.id,
+        name: unit.name,
+        code: unit.code || "",
+        description: unit.description || unit.code || "Birim",
+        parent: unit.parent ?? null,
+        task_count: unit.task_count ?? 0,
+        member_count: unit.member_count ?? 0,
+        children: build(unit.id),
+      }));
+
+  return build(null);
 }
 
 function UnitTreeNode({
   node,
   level,
   onNavigate,
+  canEditNode,
+  showAccessBadge = false,
 }: {
   node: UnitNode;
   level: number;
   onNavigate: (id: number) => void;
+  canEditNode: (id: number) => boolean;
+  showAccessBadge?: boolean;
 }) {
   const [isExpanded, setIsExpanded] = useState(
     level === 0
   );
 
   const hasChildren = node.children.length > 0;
+  const isEditable = canEditNode(node.id);
 
   const toggleExpanded = () => {
     if (hasChildren) {
@@ -124,7 +138,20 @@ function UnitTreeNode({
           </div>
 
           <div className="tree-node-info">
-            <h4>{node.name}</h4>
+            <div className="tree-node-title-row">
+              <h4>{node.name}</h4>
+              {showAccessBadge && !isEditable && (
+                <span className="tree-access-pill readonly">
+                  <Lock size={11} />
+                  Salt Okunur
+                </span>
+              )}
+              {showAccessBadge && isEditable && level === 0 && (
+                <span className="tree-access-pill editable">
+                  Üye / Yetkili
+                </span>
+              )}
+            </div>
 
             {level === 0 && (
               <span>{node.description}</span>
@@ -151,12 +178,12 @@ function UnitTreeNode({
 
           <button
             type="button"
-            className="tree-nav-btn"
+            className={`tree-nav-btn ${!isEditable ? "readonly" : ""}`}
             onClick={() => onNavigate(node.id)}
-            title="Panoya Git"
+            title={isEditable ? "Panoya Git" : "Salt Okunur Görüntüle"}
           >
-            Panoya Git
-            <ArrowRight size={16} />
+            {isEditable ? "Panoya Git" : "Görüntüle"}
+            {isEditable ? <ArrowRight size={16} /> : <Eye size={16} />}
           </button>
         </div>
       </div>
@@ -169,6 +196,8 @@ function UnitTreeNode({
               node={child}
               level={level + 1}
               onNavigate={onNavigate}
+              canEditNode={canEditNode}
+              showAccessBadge={showAccessBadge}
             />
           ))}
         </div>
@@ -180,15 +209,25 @@ function UnitTreeNode({
 export default function Projects() {
   const navigate = useNavigate();
 
+  const { data: currentUser } = useQuery({
+    queryKey: ["me"],
+    queryFn: () => authApi.getMe(),
+  });
+
   const {
     data: apiUnits = [],
     isLoading,
   } = useQuery({
-    queryKey: ["units"],
-    queryFn: () => metadataApi.getUnits(),
+    queryKey: ["units", "all"],
+    queryFn: () => metadataApi.getUnits("all"),
   });
 
-  const units = useMemo<UnitData[]>(() => {
+  const permissions = useMemo(
+    () => getPermissions(currentUser ?? null),
+    [currentUser]
+  );
+
+  const allUnits = useMemo<UnitData[]>(() => {
     return apiUnits.map((unit) => ({
       id: unit.id,
       name: unit.name,
@@ -200,65 +239,107 @@ export default function Projects() {
     }));
   }, [apiUnits]);
 
-  const rootNodes = useMemo(
-    () => buildTree(units),
-    [units]
+  const myUnits = useMemo(
+    () => allUnits.filter((unit) => permissions.canAccessUnit(unit.id)),
+    [allUnits, permissions]
   );
 
+  const myRootNodes = useMemo(() => buildTree(myUnits), [myUnits]);
+  const allRootNodes = useMemo(() => buildTree(allUnits), [allUnits]);
+
   const handleUnitClick = (unitId: number) => {
-  navigate(`/projects/${unitId}`);
-};
+    navigate(`/projects/${unitId}`);
+  };
 
   return (
     <section className="projects-page">
       <div className="projects-inner">
-        <div className="projects-section-header">
-          <div>
-            <h2>Departmanlar</h2>
+        <div className="projects-blocks-stack">
+          {/* BLOK 1: ÜYE OLUNAN / DÜZENLENEBİLİR DEPARTMANLAR */}
+          <div className="projects-block">
+            <div className="projects-section-header">
+              <div>
+                <h2>Düzenleyebildiğim Departmanlar</h2>
 
-            <p>
-              Dahil olduğun takımların birimlerini ve
-              alt kırılımlarını ağaç yapısında
-              görebilir, dilediğin birimin panosuna
-              gidebilirsin.
-            </p>
+                <p>
+                  Üye olduğun veya yetkili bulunduğun departmanların
+                  panolarına gidip görev ekleyip düzenleyebilirsin.
+                </p>
+              </div>
+
+              <span className="projects-team-count">
+                {myUnits.length} Birim
+              </span>
+            </div>
+
+            <div className="tree-view-container">
+              {isLoading && myRootNodes.length === 0 && (
+                <p style={{ color: "var(--text-muted)" }}>
+                  Organizasyon yükleniyor...
+                </p>
+              )}
+
+              {!isLoading && myRootNodes.length === 0 && (
+                <p style={{ color: "var(--text-muted)" }}>
+                  Henüz üye olduğunuz bir departman atanmamış. Tüm
+                  departmanları aşağıdaki listeden görüntüleyebilirsiniz.
+                </p>
+              )}
+
+              {myRootNodes.map((node) => (
+                <UnitTreeNode
+                  key={`my-${node.id}`}
+                  node={node}
+                  level={0}
+                  onNavigate={handleUnitClick}
+                  canEditNode={(id) => permissions.canAccessUnit(id)}
+                />
+              ))}
+            </div>
           </div>
 
-          <span className="projects-team-count">
-            {rootNodes.length} Birim
-          </span>
-        </div>
+          {/* BLOK 2: TÜM DEPARTMANLAR (SALT OKUNUR GÖRÜNÜM) */}
+          <div className="projects-block">
+            <div className="projects-section-header">
+              <div>
+                <h2>Tüm Departmanlar</h2>
 
-        <div className="tree-view-container">
-          {isLoading && rootNodes.length === 0 && (
-            <p
-              style={{
-                color: "var(--text-muted)",
-              }}
-            >
-              Organizasyon yükleniyor...
-            </p>
-          )}
+                <p>
+                  Takımdaki diğer tüm departmanları ve görev panolarını
+                  salt okunur olarak inceleyebilirsiniz.
+                </p>
+              </div>
 
-          {!isLoading && rootNodes.length === 0 && (
-            <p
-              style={{
-                color: "var(--text-muted)",
-              }}
-            >
-              Henüz hiçbir birime dahil değilsiniz
-              veya birim bulunamadı.
-            </p>
-          )}
+              <span className="projects-team-count">
+                {allRootNodes.length} Ana Departman
+              </span>
+            </div>
 
-          {rootNodes.map((node) => (
-            <UnitTreeNode
-              key={node.id}
-              node={node}
-              level={0}
-              onNavigate={handleUnitClick}
-            />
-          ))}
+            <div className="tree-view-container">
+              {isLoading && allRootNodes.length === 0 && (
+                <p style={{ color: "var(--text-muted)" }}>
+                  Tüm departmanlar yükleniyor...
+                </p>
+              )}
+
+              {!isLoading && allRootNodes.length === 0 && (
+                <p style={{ color: "var(--text-muted)" }}>
+                  Henüz departman bulunamadı.
+                </p>
+              )}
+
+              {allRootNodes.map((node) => (
+                <UnitTreeNode
+                  key={`all-${node.id}`}
+                  node={node}
+                  level={0}
+                  onNavigate={handleUnitClick}
+                  canEditNode={(id) => permissions.canAccessUnit(id)}
+                  showAccessBadge
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </section>

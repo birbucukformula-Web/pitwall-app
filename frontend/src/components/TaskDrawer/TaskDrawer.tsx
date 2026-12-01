@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CheckCircle2,
   ListChecks,
+  Lock,
   MessageCircle,
   Pencil,
   Plus,
@@ -34,6 +35,8 @@ type TaskDrawerProps = {
   canUndoCompletion?: boolean;
 
   isStatusUpdating?: boolean;
+
+  readOnly?: boolean;
 };
 
 import {
@@ -55,6 +58,7 @@ export default function TaskDrawer({
   onToggleComplete,
   canUndoCompletion = false,
   isStatusUpdating = false,
+  readOnly = false,
 }: TaskDrawerProps) {
   const { user } = useAuth();
   const permissions = getPermissions(user);
@@ -179,6 +183,7 @@ export default function TaskDrawer({
   if (!task) return null;
 
   const canManageSubtasks =
+    !readOnly &&
     permissions.canEditTask &&
     (task.unit
       ? permissions.canAccessUnit(task.unit.id)
@@ -234,6 +239,7 @@ export default function TaskDrawer({
   }
 
   const showCompleteAction =
+    !readOnly &&
     Boolean(onToggleComplete) &&
     (
       task.status !== "done" ||
@@ -264,7 +270,7 @@ export default function TaskDrawer({
           </div>
 
           <div className="drawer-header-actions">
-            {onEdit && (
+            {!readOnly && onEdit && (
               <button
                 type="button"
                 className="drawer-edit"
@@ -280,7 +286,7 @@ export default function TaskDrawer({
               </button>
             )}
 
-            {onDelete && (
+            {!readOnly && onDelete && (
               <button
                 type="button"
                 className="drawer-delete"
@@ -523,9 +529,9 @@ export default function TaskDrawer({
                       <input
                         type="checkbox"
                         checked={st.is_completed}
-                        disabled={toggleSubtaskMutation.isPending}
+                        disabled={readOnly || toggleSubtaskMutation.isPending}
                         onChange={() => {
-                          if (!st.id) return;
+                          if (readOnly || !st.id) return;
                           toggleSubtaskMutation.mutate({
                             subtaskId: st.id,
                             is_completed: !st.is_completed,
@@ -667,51 +673,58 @@ export default function TaskDrawer({
 
         {/* COMMENT COMPOSER */}
 
-        <div className="comment-composer">
-          <div className="composer-avatar">
-            <AvatarContent
-              avatar={user?.avatar}
-              initials={currentUserInitials}
-              alt="Profil fotoğrafı"
-            />
+        {readOnly ? (
+          <div className="drawer-readonly-note">
+            <Lock size={14} />
+            <span>Bu departmanda yalnızca salt okunur görüntüleme yetkiniz var.</span>
           </div>
-
-          <div className="composer-input">
-            <textarea
-              value={
-                newComment
-              }
-              onChange={(
-                event,
-              ) =>
-                setNewComment(
-                  event.target
-                    .value,
-                )
-              }
-              onKeyDown={
-                handleKeyDown
-              }
-              placeholder="Yorum yaz..."
-              rows={2}
-            />
-
-            <button
-              type="button"
-              onClick={
-                handleAddComment
-              }
-              disabled={
-                !newComment.trim()
-              }
-              aria-label="Yorumu gönder"
-            >
-              <Send
-                size={17}
+        ) : (
+          <div className="comment-composer">
+            <div className="composer-avatar">
+              <AvatarContent
+                avatar={user?.avatar}
+                initials={currentUserInitials}
+                alt="Profil fotoğrafı"
               />
-            </button>
+            </div>
+
+            <div className="composer-input">
+              <textarea
+                value={
+                  newComment
+                }
+                onChange={(
+                  event,
+                ) =>
+                  setNewComment(
+                    event.target
+                      .value,
+                  )
+                }
+                onKeyDown={
+                  handleKeyDown
+                }
+                placeholder="Yorum yaz..."
+                rows={2}
+              />
+
+              <button
+                type="button"
+                onClick={
+                  handleAddComment
+                }
+                disabled={
+                  !newComment.trim()
+                }
+                aria-label="Yorumu gönder"
+              >
+                <Send
+                  size={17}
+                />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </aside>
     </>
   );

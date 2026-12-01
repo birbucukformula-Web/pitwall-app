@@ -26,13 +26,6 @@ class TaskViewSet(viewsets.ModelViewSet):
             'unit', 'project'
         ).prefetch_related('assigned_to', 'subtasks')
 
-        # Birim görünürlük filtresi (Faz 2)
-        visible_ids = get_visible_unit_ids(user)
-        if visible_ids is not None:
-            # captain değil → sadece kendi yolundaki birimler
-            # unit=None olan görevler görünmez (captain'a özel genel görevler)
-            queryset = queryset.filter(unit_id__in=visible_ids)
-
         # URL query filtreleri
         status_param = self.request.query_params.get('status')
         if status_param:
@@ -41,6 +34,19 @@ class TaskViewSet(viewsets.ModelViewSet):
         unit_param = self.request.query_params.get('unit')
         if unit_param:
             queryset = queryset.filter(unit_id=unit_param)
+
+        # Birim görünürlük filtresi (Faz 2):
+        # Diğer departmanların panosunu salt okunur görüntüleme (?unit=...) ve salt okunur GET detay/aktivite/altgörev istekleri hariç tutulur.
+        is_readonly_board_query = (self.action == 'list' and bool(unit_param))
+        is_readonly_detail_get = (
+            self.action in ['retrieve', 'activities', 'subtasks']
+            and self.request.method == 'GET'
+        )
+        visible_ids = get_visible_unit_ids(user)
+        if visible_ids is not None and not is_readonly_board_query and not is_readonly_detail_get:
+            # captain değil → sadece kendi yolundaki birimler
+            # unit=None olan görevler görünmez (captain'a özel genel görevler)
+            queryset = queryset.filter(unit_id__in=visible_ids)
 
         project_param = self.request.query_params.get('project')
         if project_param:
@@ -80,6 +86,14 @@ class TaskViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         self.check_write_permission()  # member ise 403
         user = self.request.user
+        write_ids = get_write_unit_ids(user)
+        unit = serializer.validated_data.get('unit')
+        if write_ids is not None:
+            if not unit or unit.id not in write_ids:
+                self.permission_denied(
+                    self.request,
+                    message="Bu birime görev oluşturma yetkiniz yok."
+                )
         task = serializer.save(organization=user.organization)
         TaskActivity.objects.create(
             task=task,

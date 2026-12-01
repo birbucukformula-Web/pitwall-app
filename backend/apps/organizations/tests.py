@@ -142,3 +142,26 @@ class UnitAPIPermissionTest(TestCase):
         })
         self.assertEqual(res.status_code, 400)
 
+    def test_units_scope_all_returns_all_org_units_readonly(self):
+        other_unit = Unit.objects.create(name="Mekanik", organization=self.org)
+        other_org = Organization.objects.create(name="Başka Takım", slug="baska")
+        foreign_unit = Unit.objects.create(name="Dış Birim", organization=other_org)
+
+        self.member.unit = self.child_unit
+        self.member.save()
+        self.client.force_authenticate(user=self.member)
+
+        # Varsayılan /units/ yalnızca kendi yolunu (parent_unit, child_unit) döner
+        own_res = self.client.get('/api/v1/units/')
+        self.assertEqual(own_res.status_code, 200)
+        own_names = [u['name'] for u in own_res.data]
+        self.assertIn('Child Unit', own_names)
+        self.assertNotIn('Mekanik', own_names)
+
+        # ?scope=all organizasyondaki tüm birimleri döner, başka organizasyonu sızdırmaz
+        all_res = self.client.get('/api/v1/units/?scope=all')
+        self.assertEqual(all_res.status_code, 200)
+        all_names = [u['name'] for u in all_res.data]
+        self.assertIn('Mekanik', all_names)
+        self.assertNotIn(foreign_unit.name, all_names)
+

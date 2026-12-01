@@ -53,8 +53,9 @@ export const metadataApi = {
   },
 
   // Birimler
-  getUnits: async (): Promise<Unit[]> => {
-    return fetchApi("/units/");
+  getUnits: async (scope?: "all"): Promise<Unit[]> => {
+    const url = scope === "all" ? "/units/?scope=all" : "/units/";
+    return fetchApi(url);
   },
   createUnit: async (data: CreateUnitPayload): Promise<Unit> => {
     return fetchApi("/units/", {

@@ -10,6 +10,7 @@ import {
   BookOpen,
   CalendarDays,
   ChartNoAxesGantt,
+  Lock,
   Settings,
 } from "lucide-react";
 
@@ -21,8 +22,10 @@ import {
 
 import { useQuery } from "@tanstack/react-query";
 
+import { authApi } from "../../api/auth";
 import { tasksApi } from "../../api/tasks";
 import { metadataApi } from "../../api/metadata";
+import { getPermissions } from "../../utils/permissions";
 import type { Task } from "../../types/task";
 
 import ProjectDashboardTab from "./tabs/ProjectDashboardTab";
@@ -53,12 +56,20 @@ export default function ProjectDetail() {
     }
   }, [taskParam]);
 
+  const { data: currentUser } = useQuery({
+    queryKey: ["me"],
+    queryFn: () => authApi.getMe(),
+  });
+
+  const permissions = getPermissions(currentUser ?? null);
+  const isReadOnlyDepartment = !permissions.canAccessUnit(unitId);
+
   const {
     data: apiUnits = [],
     isLoading: isProjectsLoading,
   } = useQuery({
-    queryKey: ["units"],
-    queryFn: () => metadataApi.getUnits(),
+    queryKey: ["units", "all"],
+    queryFn: () => metadataApi.getUnits("all"),
   });
 
   const {
@@ -138,9 +149,17 @@ export default function ProjectDetail() {
 
             <div>
               <h2>{project.name}</h2>
-              <span className="project-label">
-                BİRİM / DEPARTMAN
-              </span>
+              <div className="project-label-row">
+                <span className="project-label">
+                  BİRİM / DEPARTMAN
+                </span>
+                {isReadOnlyDepartment && (
+                  <span className="project-readonly-badge">
+                    <Lock size={11} />
+                    Salt Okunur Görünüm
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </div>
