@@ -2,10 +2,11 @@ from rest_framework import viewsets, views
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.decorators import action
-from .models import Task, TaskActivity
-from .serializers import TaskSerializer, TaskActivitySerializer
+from .models import Task, Subtask, TaskActivity
+from .serializers import TaskSerializer, SubtaskSerializer, TaskActivitySerializer
 from apps.accounts.permissions import (
     IsAuthenticatedOrgMember,
     get_visible_unit_ids,
@@ -21,7 +22,9 @@ class TaskViewSet(viewsets.ModelViewSet):
         user = self.request.user
 
         # Organizasyon izolasyonu
-        queryset = Task.objects.filter(organization=user.organization)
+        queryset = Task.objects.filter(organization=user.organization).select_related(
+            'unit', 'project'
+        ).prefetch_related('assigned_to', 'subtasks')
 
         # Birim görünürlük filtresi (Faz 2)
         visible_ids = get_visible_unit_ids(user)
@@ -141,6 +144,46 @@ class TaskViewSet(viewsets.ModelViewSet):
         activities = task.activities.all()
         serializer = TaskActivitySerializer(activities, many=True)
         return Response(serializer.data)
+
+    @action(detail=True, methods=['get', 'post'], url_path='subtasks')
+    def subtasks(self, request, pk=None):
+        task = self.get_object()
+
+        if request.method == 'POST':
+            self.check_write_permission(task=task)
+            serializer = SubtaskSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            subtask = serializer.save(task=task, order=task.subtasks.count())
+            return Response(SubtaskSerializer(subtask).data, status=status.HTTP_201_CREATED)
+
+        serializer = SubtaskSerializer(task.subtasks.all(), many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['patch', 'delete'], url_path=r'subtasks/(?P<subtask_id>\d+)')
+    def subtask_detail(self, request, pk=None, subtask_id=None):
+        task = self.get_object()
+        subtask = get_object_or_404(Subtask, pk=subtask_id, task=task)
+
+        if request.method == 'DELETE':
+            self.check_write_permission(task=task)
+            subtask.delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+        if request.user.role == 'member':
+            requested_fields = set(request.data.keys())
+            if not requested_fields.issubset({'is_completed'}):
+                self.permission_denied(
+                    request,
+                    message="Üyeler yalnızca alt görev tamamlama durumunu değiştirebilir."
+                )
+        else:
+            self.check_write_permission(task=task)
+
+        serializer = SubtaskSerializer(subtask, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop('partial', False)
         instance = self.get_object()

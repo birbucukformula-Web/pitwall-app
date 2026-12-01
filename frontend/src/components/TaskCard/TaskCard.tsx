@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   CalendarDays,
+  CheckSquare,
   MessageCircle,
   MoreHorizontal,
 } from "lucide-react";
@@ -10,6 +11,7 @@ import { CSS } from "@dnd-kit/utilities";
 
 import type { Task } from "../../types/task";
 import { useNotifications } from "../../contexts/NotificationContext";
+import AvatarContent from "../AvatarContent/AvatarContent";
 
 import "./TaskCard.css";
 
@@ -173,10 +175,22 @@ export default function TaskCard({
       </span>
 
       <div className="task-footer">
-        <span className="task-date">
-          <CalendarDays size={15} />
-          {formatDate(task.due_date)}
-        </span>
+        <div className="task-footer-meta">
+          <span className="task-date">
+            <CalendarDays size={15} />
+            {formatDate(task.due_date)}
+          </span>
+
+          {(task.subtasks?.length ?? 0) > 0 && (
+            <span
+              className="task-subtask-badge"
+              title="Alt görevler"
+            >
+              <CheckSquare size={13} />
+              {task.subtasks!.filter((st) => st.is_completed).length}/{task.subtasks!.length}
+            </span>
+          )}
+        </div>
 
         <div className="avatars">
           {task.assignees.map((assignee) => (
@@ -184,7 +198,11 @@ export default function TaskCard({
               key={assignee.id}
               title={assignee.name}
             >
-              {assignee.initials}
+              <AvatarContent
+                avatar={assignee.avatar}
+                initials={assignee.initials}
+                alt={assignee.name}
+              />
             </span>
           ))}
         </div>

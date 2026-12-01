@@ -1,7 +1,14 @@
+import re
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from .models import User, Notification
 from apps.organizations.models import Organization, Unit
+
+ALLOWED_AVATAR_PRESETS = {
+    'red', 'blue', 'black', 'frog', 'pink', 'purple', 'yellow', 'orange', 'white'
+}
+AVATAR_DATA_URL_RE = re.compile(r'^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')
+MAX_AVATAR_LENGTH = 400_000
 
 class NotificationSerializer(serializers.ModelSerializer):
     actor_name = serializers.SerializerMethodField()
@@ -54,12 +61,34 @@ class UserSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'username', 'email', 'first_name', 'last_name',
             'role', 'is_active', 'date_joined', 'organization',
-            'unit_id', 'unit_name', 'accessible_unit_ids'
+            'unit_id', 'unit_name', 'avatar', 'accessible_unit_ids'
         )
 
     def get_accessible_unit_ids(self, obj):
         from apps.accounts.permissions import get_visible_unit_ids
         return get_visible_unit_ids(obj)
+
+
+class UserMeUpdateSerializer(serializers.ModelSerializer):
+    avatar = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+
+    class Meta:
+        model = User
+        fields = ('avatar',)
+
+    def validate_avatar(self, value):
+        if not value:
+            return ''
+        val = value.strip()
+        if not val:
+            return ''
+        if val in ALLOWED_AVATAR_PRESETS:
+            return val
+        if len(val) > MAX_AVATAR_LENGTH:
+            raise serializers.ValidationError("Profil fotoğrafı boyutu çok büyük.")
+        if AVATAR_DATA_URL_RE.match(val):
+            return val
+        raise serializers.ValidationError("Geçersiz profil fotoğrafı formatı.")
 
 class MemberAdminUpdateSerializer(serializers.ModelSerializer):
     unit_id = serializers.PrimaryKeyRelatedField(

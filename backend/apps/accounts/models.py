@@ -28,6 +28,11 @@ class User(AbstractUser):
         on_delete=models.SET_NULL,
         related_name='members'
     )
+    avatar = models.TextField(
+        blank=True,
+        null=True,
+        default=''
+    )
     last_seen_at = models.DateTimeField(
         null=True,
         blank=True,

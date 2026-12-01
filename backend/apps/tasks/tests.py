@@ -254,4 +254,53 @@ class RoleBasedAccessTests(TestCase):
         task_sasi.refresh_from_db()
         self.assertEqual(task_sasi.status, 'done')
 
+    def test_subtasks_crud_and_permissions_and_date_year_validation(self):
+        """Alt görev oluşturma/senkronizasyon, member checkbox izni ve 4 haneli yıl doğrulaması."""
+        from datetime import date
+
+        # Captain/Lead görevle birlikte alt görev oluşturur
+        self.client.force_authenticate(user=self.lead_gomulu)
+        create_res = self.client.post('/api/v1/tasks/', {
+            'title': 'Batarya Testi',
+            'status': 'todo',
+            'priority': 'high',
+            'unit': self.gomulu.id,
+            'due_date': '2026-12-15',
+            'subtasks': [
+                {'title': 'Hücre ölçümü', 'is_completed': False},
+                {'title': 'Termal kamera kaydı', 'is_completed': True},
+            ]
+        }, format='json')
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(create_res.data['subtasks']), 2)
+        task_id = create_res.data['id']
+        first_sub_id = create_res.data['subtasks'][0]['id']
+
+        # Geçersiz >4 haneli yıl reddedilmeli (ör. 99999 veya 2200)
+        bad_year = self.client.post('/api/v1/tasks/', {
+            'title': 'Hatalı Tarih',
+            'unit': self.gomulu.id,
+            'due_date': date(2200, 1, 1).isoformat(),
+        }, format='json')
+        self.assertEqual(bad_year.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Lead /subtasks/ üzerinden yeni alt görev ekler
+        add_sub = self.client.post(f'/api/v1/tasks/{task_id}/subtasks/', {'title': 'Son kontrol'}, format='json')
+        self.assertEqual(add_sub.status_code, status.HTTP_201_CREATED)
+
+        # Member checkbox (is_completed) güncelleyebilir (200), başlık/ekleme/silme yapamaz (403)
+        self.client.force_authenticate(user=self.member_gomulu)
+        toggle_res = self.client.patch(f'/api/v1/tasks/{task_id}/subtasks/{first_sub_id}/', {'is_completed': True}, format='json')
+        self.assertEqual(toggle_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(toggle_res.data['is_completed'])
+
+        rename_res = self.client.patch(f'/api/v1/tasks/{task_id}/subtasks/{first_sub_id}/', {'title': 'Yetkisiz'}, format='json')
+        self.assertEqual(rename_res.status_code, status.HTTP_403_FORBIDDEN)
+
+        create_forbidden = self.client.post(f'/api/v1/tasks/{task_id}/subtasks/', {'title': 'Yetkisiz'}, format='json')
+        self.assertEqual(create_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        del_forbidden = self.client.delete(f'/api/v1/tasks/{task_id}/subtasks/{first_sub_id}/')
+        self.assertEqual(del_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
 

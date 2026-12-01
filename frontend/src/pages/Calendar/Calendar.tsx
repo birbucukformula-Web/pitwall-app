@@ -381,6 +381,11 @@ export default function Calendar() {
       assignees: newTask.assignees?.map(
         (assignee) => assignee.id
       ),
+      subtasks: newTask.subtasks?.map((st, index) => ({
+        title: st.title,
+        is_completed: st.is_completed,
+        order: st.order ?? index,
+      })),
       start_date: newTask.start_date || null,
       due_date: newTask.due_date,
     });
@@ -399,6 +404,12 @@ export default function Calendar() {
         assignees: updatedTask.assignees?.map(
           (assignee) => assignee.id
         ),
+        subtasks: updatedTask.subtasks?.map((st, index) => ({
+          ...(st.id ? { id: st.id } : {}),
+          title: st.title,
+          is_completed: st.is_completed,
+          order: st.order ?? index,
+        })),
         start_date: updatedTask.start_date || null,
         due_date: updatedTask.due_date,
       },

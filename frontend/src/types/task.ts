@@ -13,6 +13,16 @@ export type Assignee = {
   id: number;
   name: string;
   initials: string;
+  avatar?: string;
+};
+
+export type Subtask = {
+  id?: number;
+  task?: number;
+  title: string;
+  is_completed: boolean;
+  order?: number;
+  created_at?: string;
 };
 
 export type Unit = {
@@ -49,6 +59,7 @@ export type Task = {
   project: Project | null;
 
   assignees: Assignee[];
+  subtasks?: Subtask[];
 
   start_date?: string | null;
   due_date: string;

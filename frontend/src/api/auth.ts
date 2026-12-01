@@ -16,7 +16,8 @@ export interface UserResponse {
   first_name: string;
   last_name: string;
   role: UserRole;
-
+  unit_name?: string | null;
+  avatar?: string;
   accessible_unit_ids?: number[];
 
   organization: {
@@ -48,6 +49,14 @@ export const authApi = {
   getMe: () => {
     return fetchApi("/auth/me/", {
       method: "GET",
+      requireAuth: true,
+    }) as Promise<UserResponse>;
+  },
+
+  updateMe: (data: { avatar?: string }) => {
+    return fetchApi("/auth/me/", {
+      method: "PATCH",
+      body: JSON.stringify(data),
       requireAuth: true,
     }) as Promise<UserResponse>;
   },

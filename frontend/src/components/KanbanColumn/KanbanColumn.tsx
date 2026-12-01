@@ -15,6 +15,7 @@ import type {
 } from "../../types/task";
 
 import TaskCard from "../TaskCard/TaskCard";
+import { compareTasksByDueDate } from "../../utils/taskSort";
 
 import "./KanbanColumn.css";
 
@@ -57,10 +58,12 @@ export default function KanbanColumn({
         (task) =>
           task.status === status,
       )
-      .sort(
-        (a, b) =>
-          a.order - b.order,
-      );
+      .sort((a, b) => {
+        if (a.order !== b.order) {
+          return a.order - b.order;
+        }
+        return compareTasksByDueDate(a, b);
+      });
 
   const taskIds =
     filteredTasks.map(

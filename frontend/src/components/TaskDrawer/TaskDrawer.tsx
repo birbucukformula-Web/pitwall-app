@@ -6,15 +6,17 @@ import {
 import {
   CalendarDays,
   CheckCircle2,
+  ListChecks,
   MessageCircle,
   Pencil,
+  Plus,
   RotateCcw,
   Send,
   Trash2,
   X,
 } from "lucide-react";
 
-import type { Task } from "../../types/task";
+import type { Subtask, Task } from "../../types/task";
 
 import "./TaskDrawer.css";
 
@@ -42,6 +44,8 @@ import {
 
 import { tasksApi } from "../../api/tasks";
 import { useAuth } from "../../contexts/AuthContext";
+import { getPermissions } from "../../utils/permissions";
+import AvatarContent from "../AvatarContent/AvatarContent";
 
 export default function TaskDrawer({
   task,
@@ -53,6 +57,7 @@ export default function TaskDrawer({
   isStatusUpdating = false,
 }: TaskDrawerProps) {
   const { user } = useAuth();
+  const permissions = getPermissions(user);
 
   const currentUserInitials =
     user
@@ -62,6 +67,10 @@ export default function TaskDrawer({
       : "?";
 
   const [newComment, setNewComment] =
+    useState("");
+  const [subtasks, setSubtasks] =
+    useState<Subtask[]>(task?.subtasks ?? []);
+  const [newSubtaskTitle, setNewSubtaskTitle] =
     useState("");
 
   const {
@@ -84,6 +93,60 @@ export default function TaskDrawer({
 
   const queryClient =
     useQueryClient();
+
+  function syncTaskSubtasksInCache(taskId: number, nextSubtasks: Subtask[]) {
+    queryClient.setQueriesData<Task[]>(
+      { queryKey: ["tasks"] },
+      (current) =>
+        Array.isArray(current)
+          ? current.map((item) =>
+              item.id === taskId ? { ...item, subtasks: nextSubtasks } : item,
+            )
+          : current,
+    );
+    queryClient.invalidateQueries({ queryKey: ["tasks"] });
+  }
+
+  const createSubtaskMutation = useMutation({
+    mutationFn: (title: string) =>
+      tasksApi.createSubtask(task!.id, title),
+    onSuccess: (created) => {
+      if (!task) return;
+      const next = [...subtasks, created];
+      setSubtasks(next);
+      setNewSubtaskTitle("");
+      syncTaskSubtasksInCache(task.id, next);
+    },
+  });
+
+  const toggleSubtaskMutation = useMutation({
+    mutationFn: ({
+      subtaskId,
+      is_completed,
+    }: {
+      subtaskId: number;
+      is_completed: boolean;
+    }) => tasksApi.updateSubtask(task!.id, subtaskId, { is_completed }),
+    onSuccess: (updated) => {
+      if (!task) return;
+      const next = subtasks.map((st) =>
+        st.id === updated.id ? updated : st,
+      );
+      setSubtasks(next);
+      syncTaskSubtasksInCache(task.id, next);
+    },
+  });
+
+  const deleteSubtaskMutation = useMutation({
+    mutationFn: (subtaskId: number) =>
+      tasksApi.deleteSubtask(task!.id, subtaskId),
+    onSuccess: (_data, subtaskId) => {
+      if (!task) return;
+      const next = subtasks.filter((st) => st.id !== subtaskId);
+      setSubtasks(next);
+      syncTaskSubtasksInCache(task.id, next);
+    },
+  });
 
   const createActivityMutation =
     useMutation({
@@ -109,9 +172,27 @@ export default function TaskDrawer({
 
   useEffect(() => {
     setNewComment("");
+    setNewSubtaskTitle("");
+    setSubtasks(task?.subtasks ?? []);
   }, [task]);
 
   if (!task) return null;
+
+  const canManageSubtasks =
+    permissions.canEditTask &&
+    (task.unit
+      ? permissions.canAccessUnit(task.unit.id)
+      : user?.role === "captain");
+
+  const completedSubtaskCount = subtasks.filter(
+    (st) => st.is_completed,
+  ).length;
+
+  function handleAddSubtask() {
+    const trimmed = newSubtaskTitle.trim();
+    if (!trimmed || createSubtaskMutation.isPending) return;
+    createSubtaskMutation.mutate(trimmed);
+  }
 
   function handleAddComment() {
     const trimmedComment =
@@ -188,7 +269,7 @@ export default function TaskDrawer({
                 type="button"
                 className="drawer-edit"
                 onClick={() =>
-                  onEdit(task)
+                  onEdit({ ...task, subtasks })
                 }
               >
                 <Pencil
@@ -370,9 +451,11 @@ export default function TaskDrawer({
                     }
                   >
                     <div className="drawer-assignee">
-                      {
-                        assignee.initials
-                      }
+                      <AvatarContent
+                        avatar={assignee.avatar}
+                        initials={assignee.initials}
+                        alt={assignee.name}
+                      />
                     </div>
 
                     <strong>
@@ -396,6 +479,102 @@ export default function TaskDrawer({
             <p className="task-description">
               {task.description}
             </p>
+          </section>
+
+          {/* SUBTASKS */}
+
+          <section className="drawer-section drawer-subtasks-section">
+            <div className="comments-heading">
+              <div className="section-title">
+                Alt Görevler
+              </div>
+
+              <span>
+                <ListChecks size={15} />
+                {completedSubtaskCount}/{subtasks.length}
+              </span>
+            </div>
+
+            {subtasks.length > 0 && (
+              <div className="drawer-subtasks-progress">
+                <div
+                  className="drawer-subtasks-progress-fill"
+                  style={{
+                    width: `${Math.round(
+                      (completedSubtaskCount / subtasks.length) * 100,
+                    )}%`,
+                  }}
+                />
+              </div>
+            )}
+
+            {subtasks.length === 0 ? (
+              <p className="drawer-subtasks-empty">
+                Henüz alt görev eklenmemiş.
+              </p>
+            ) : (
+              <div className="drawer-subtasks-list">
+                {subtasks.map((st) => (
+                  <div
+                    key={st.id}
+                    className={`drawer-subtask-row ${st.is_completed ? "completed" : ""}`}
+                  >
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={st.is_completed}
+                        disabled={toggleSubtaskMutation.isPending}
+                        onChange={() => {
+                          if (!st.id) return;
+                          toggleSubtaskMutation.mutate({
+                            subtaskId: st.id,
+                            is_completed: !st.is_completed,
+                          });
+                        }}
+                      />
+                      <span>{st.title}</span>
+                    </label>
+
+                    {canManageSubtasks && st.id && (
+                      <button
+                        type="button"
+                        className="drawer-subtask-delete"
+                        onClick={() => deleteSubtaskMutation.mutate(st.id!)}
+                        disabled={deleteSubtaskMutation.isPending}
+                        aria-label={`${st.title} alt görevini sil`}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {canManageSubtasks && (
+              <div className="drawer-subtask-add">
+                <input
+                  type="text"
+                  placeholder="Yeni alt görev ekle..."
+                  value={newSubtaskTitle}
+                  onChange={(event) => setNewSubtaskTitle(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      handleAddSubtask();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddSubtask}
+                  disabled={!newSubtaskTitle.trim() || createSubtaskMutation.isPending}
+                  aria-label="Alt görev ekle"
+                >
+                  <Plus size={15} />
+                </button>
+              </div>
+            )}
           </section>
 
           {/* COMMENTS */}
@@ -427,11 +606,11 @@ export default function TaskDrawer({
                     }
                   >
                     <div className="comment-avatar">
-                      {
-                        activity
-                          .user_info
-                          ?.initials
-                      }
+                      <AvatarContent
+                        avatar={activity.user_info?.avatar}
+                        initials={activity.user_info?.initials ?? "?"}
+                        alt={activity.user_info?.name ?? "Kullanıcı"}
+                      />
                     </div>
 
                     <div className="comment-body">
@@ -490,9 +669,11 @@ export default function TaskDrawer({
 
         <div className="comment-composer">
           <div className="composer-avatar">
-            {
-              currentUserInitials
-            }
+            <AvatarContent
+              avatar={user?.avatar}
+              initials={currentUserInitials}
+              alt="Profil fotoğrafı"
+            />
           </div>
 
           <div className="composer-input">

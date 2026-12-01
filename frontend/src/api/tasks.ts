@@ -1,5 +1,5 @@
 import { fetchApi } from "./apiClient";
-import type { Task, TaskStatus, TaskPriority } from "../types/task";
+import type { Task, TaskStatus, TaskPriority, Subtask } from "../types/task";
 
 export interface TaskListParams {
   status?: string;
@@ -18,6 +18,7 @@ export interface TaskPayload {
   project?: number | null;
   unit?: number | null;
   assignees?: number[];
+  subtasks?: Pick<Subtask, "id" | "title" | "is_completed" | "order">[];
   due_date?: string;
   order?: number;
   start_date?: string | null;
@@ -68,6 +69,30 @@ export const tasksApi = {
     return fetchApi(`/tasks/${taskId}/activities/`, {
       method: "POST",
       body: JSON.stringify({ content }),
+    });
+  },
+
+  createSubtask: async (taskId: number, title: string): Promise<Subtask> => {
+    return fetchApi(`/tasks/${taskId}/subtasks/`, {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    });
+  },
+
+  updateSubtask: async (
+    taskId: number,
+    subtaskId: number,
+    updates: Partial<Pick<Subtask, "title" | "is_completed" | "order">>,
+  ): Promise<Subtask> => {
+    return fetchApi(`/tasks/${taskId}/subtasks/${subtaskId}/`, {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    });
+  },
+
+  deleteSubtask: async (taskId: number, subtaskId: number): Promise<void> => {
+    return fetchApi(`/tasks/${taskId}/subtasks/${subtaskId}/`, {
+      method: "DELETE",
     });
   },
 };

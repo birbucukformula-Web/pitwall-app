@@ -12,6 +12,7 @@ export interface Member {
   unit_name?: string | null;
   is_active?: boolean;
   date_joined?: string;
+  avatar?: string;
 }
 
 export interface CreateUnitPayload {

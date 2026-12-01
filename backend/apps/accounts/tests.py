@@ -381,6 +381,29 @@ class AccountTests(TestCase):
         self.assertIsNotNone(comment_notif)
         self.assertIn("Can Yılmaz", comment_notif.title)
 
+    def test_user_avatar_update_and_validation(self):
+        self.client.force_authenticate(user=self.user)
+
+        # 1. Standart preset avatar kaydetme
+        res_preset = self.client.patch('/api/v1/auth/me/', {'avatar': 'red'}, format='json')
+        self.assertEqual(res_preset.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_preset.data['avatar'], 'red')
+
+        # 2. Yüklenen fotoğraf (data URL) kaydetme
+        sample_data_url = 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='
+        res_custom = self.client.patch('/api/v1/auth/me/', {'avatar': sample_data_url}, format='json')
+        self.assertEqual(res_custom.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_custom.data['avatar'], sample_data_url)
+
+        # 3. Geçersiz format (örn. SVG veya rastgele string) reddedilmeli
+        res_invalid = self.client.patch('/api/v1/auth/me/', {'avatar': 'data:image/svg+xml;base64,PHN2Zz4='}, format='json')
+        self.assertEqual(res_invalid.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4. Avatar temizleme
+        res_clear = self.client.patch('/api/v1/auth/me/', {'avatar': ''}, format='json')
+        self.assertEqual(res_clear.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_clear.data['avatar'], '')
+
 
 
 

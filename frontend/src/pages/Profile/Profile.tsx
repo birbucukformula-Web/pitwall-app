@@ -1,17 +1,17 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Mail,
   ShieldCheck,
+  Trash2,
+  Upload,
   UserRound,
   BriefcaseBusiness,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
 import { authApi } from "../../api/auth";
-import {
-  AVATARS,
-  useAvatar,
-} from "../../contexts/AvatarContext";
+import { useAvatar } from "../../contexts/AvatarContext";
+import { AVATARS, compressAvatarImage } from "../../utils/avatar";
 
 import "./Profile.css";
 
@@ -24,11 +24,19 @@ export default function Profile() {
   const {
     selectedAvatarId,
     selectedAvatar,
+    avatarSrc,
+    isCustomAvatar,
+    isSavingAvatar,
     selectAvatar,
+    clearAvatar,
   } = useAvatar();
 
   const [showPicker, setShowPicker] =
     useState(false);
+  const [avatarError, setAvatarError] =
+    useState<string | null>(null);
+  const fileInputRef =
+    useRef<HTMLInputElement | null>(null);
 
   if (isLoading || !currentUser) {
     return (
@@ -59,7 +67,7 @@ export default function Profile() {
       "Belirtilmemiş",
 
     teamRole:
-      ((currentUser as any).unit_name ? `${(currentUser as any).unit_name} - ` : "") +
+      (currentUser.unit_name ? `${currentUser.unit_name} - ` : "") +
       (currentUser.role === "captain"
         ? "Kaptan"
         : currentUser.role === "lead"
@@ -69,9 +77,34 @@ export default function Profile() {
     email: currentUser.email,
   };
 
+  async function runAvatarAction(action: () => Promise<void>, fallbackError: string) {
+    setAvatarError(null);
+    try {
+      await action();
+      setShowPicker(false);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : fallbackError;
+      setAvatarError(message || fallbackError);
+    }
+  }
+
   function handleSelectAvatar(id: string) {
-    selectAvatar(id);
-    setShowPicker(false);
+    void runAvatarAction(() => selectAvatar(id), "Avatar kaydedilemedi.");
+  }
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    void runAvatarAction(async () => {
+      const compressedDataUrl = await compressAvatarImage(file);
+      await selectAvatar(compressedDataUrl);
+    }, "Fotoğraf yüklenemedi.");
+  }
+
+  function handleClearAvatar() {
+    void runAvatarAction(() => clearAvatar(), "Avatar kaldırılamadı.");
   }
 
   return (
@@ -86,10 +119,10 @@ export default function Profile() {
       <div className="profile-layout">
         <aside className="profile-overview-card">
           <div className="profile-large-avatar">
-            {selectedAvatar ? (
+            {avatarSrc ? (
               <img
-                src={selectedAvatar.src}
-                alt={selectedAvatar.label}
+                src={avatarSrc}
+                alt={selectedAvatar?.label ?? user.name}
                 className="profile-avatar-img"
               />
             ) : (
@@ -177,35 +210,79 @@ export default function Profile() {
                 PROFİL GÖRÜNÜMÜ
               </span>
 
-              <h3>Avatar teması</h3>
+              <h3>Profil fotoğrafı ve avatar</h3>
 
               <p>
-                Formula pilotu temalı 9 avatardan
-                birini seç — seçimin tarayıcında
-                saklanır.
+                Kendi fotoğrafını yükleyebilir veya Formula pilotu temalı
+                9 standart avatardan birini seçebilirsin — tüm takım arkadaşlarınla
+                senkronize edilir.
               </p>
             </div>
 
-            <button
-              type="button"
-              className="profile-theme-button profile-theme-button--active"
-              onClick={() =>
-                setShowPicker(
-                  (previous) => !previous,
-                )
-              }
-            >
-              {selectedAvatar
-                ? "Avatarı değiştir"
-                : "Avatar seç"}
-            </button>
+            <div className="profile-avatar-actions">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={handleFileChange}
+              />
+
+              <button
+                type="button"
+                className="profile-theme-button profile-theme-button--outline"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isSavingAvatar}
+              >
+                <Upload size={14} />
+                {isSavingAvatar ? "Kaydediliyor..." : "Fotoğraf yükle"}
+              </button>
+
+              <button
+                type="button"
+                className="profile-theme-button profile-theme-button--active"
+                onClick={() =>
+                  setShowPicker(
+                    (previous) => !previous,
+                  )
+                }
+                disabled={isSavingAvatar}
+              >
+                {avatarSrc
+                  ? "Avatarı değiştir"
+                  : "Avatar seç"}
+              </button>
+
+              {avatarSrc && (
+                <button
+                  type="button"
+                  className="profile-theme-button profile-theme-button--danger"
+                  onClick={handleClearAvatar}
+                  disabled={isSavingAvatar}
+                  title="Profil fotoğrafını kaldır"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
           </div>
+
+          {avatarError && (
+            <div className="profile-avatar-error">
+              {avatarError}
+            </div>
+          )}
 
           {showPicker && (
             <div className="avatar-picker">
-              <p className="avatar-picker-title">
-                Pilotunu seç
-              </p>
+              <div className="avatar-picker-header">
+                <p className="avatar-picker-title">
+                  Standart avatarlar veya kendi fotoğrafın
+                </p>
+                {isCustomAvatar && (
+                  <span className="avatar-custom-badge">Özel fotoğraf aktif</span>
+                )}
+              </div>
 
               <div className="avatar-picker-grid">
                 {AVATARS.map((avatar) => (
@@ -222,6 +299,7 @@ export default function Profile() {
                         avatar.id,
                       )
                     }
+                    disabled={isSavingAvatar}
                     title={avatar.label}
                   >
                     <img

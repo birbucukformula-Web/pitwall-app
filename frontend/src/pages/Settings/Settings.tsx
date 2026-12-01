@@ -23,6 +23,7 @@ import {
 import { metadataApi } from "../../api/metadata";
 import type { Member, CreateUnitPayload } from "../../api/metadata";
 import type { Unit, Project } from "../../types/task";
+import AvatarContent from "../../components/AvatarContent/AvatarContent";
 import "./Settings.css";
 
 type Theme = "light" | "dark";
@@ -559,7 +560,15 @@ export default function Settings() {
                           <td>
                             <div className="table-user-cell">
                               <div className="member-avatar-small">
-                                {m.first_name ? `${m.first_name[0]}${m.last_name[0]}`.toUpperCase() : m.email[0].toUpperCase()}
+                                <AvatarContent
+                                  avatar={m.avatar}
+                                  initials={
+                                    m.first_name
+                                      ? `${m.first_name[0]}${m.last_name[0]}`.toUpperCase()
+                                      : m.email[0].toUpperCase()
+                                  }
+                                  alt={m.first_name ? `${m.first_name} ${m.last_name}` : m.username}
+                                />
                               </div>
                               <strong>
                                 {m.first_name ? `${m.first_name} ${m.last_name}` : m.username}

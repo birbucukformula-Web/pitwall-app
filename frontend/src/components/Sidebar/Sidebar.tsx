@@ -39,7 +39,7 @@ export default function Sidebar({
 
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { selectedAvatar } = useAvatar();
+  const { avatarSrc } = useAvatar();
 
   const roleName =
     user?.organization?.name || "Takım Üyesi";
@@ -51,9 +51,6 @@ export default function Sidebar({
   const initials = user
     ? `${user.first_name.charAt(0)}${user.last_name.charAt(0)}`
     : "?";
-
-  const avatarSrc =
-    selectedAvatar?.src ?? null;
 
   function handleNavigation() {
     setShowProfileMenu(false);

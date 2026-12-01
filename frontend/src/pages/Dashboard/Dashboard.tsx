@@ -24,6 +24,10 @@ import type {
 } from "../../types/task";
 
 import TaskDrawer from "../../components/TaskDrawer/TaskDrawer";
+import {
+  compareTasksByDueDate,
+  parseLocalDate,
+} from "../../utils/taskSort";
 
 import "./Dashboard.css";
 
@@ -153,10 +157,9 @@ export default function Dashboard() {
 
   const activeTasks = useMemo(
     () =>
-      myTasks.filter(
-        (task) =>
-          task.status !== "done",
-      ),
+      myTasks
+        .filter((task) => task.status !== "done")
+        .sort(compareTasksByDueDate),
     [myTasks],
   );
 
@@ -178,25 +181,12 @@ export default function Dashboard() {
   }, []);
 
   const overdueTasks = useMemo(() => {
-    return activeTasks.filter(
-      (task) => {
-        if (!task.due_date) {
-          return false;
-        }
-
-        const dueDate =
-          new Date(task.due_date);
-
-        dueDate.setHours(
-          0,
-          0,
-          0,
-          0,
-        );
-
-        return dueDate < today;
-      },
-    );
+    return activeTasks
+      .filter((task) => {
+        const dueDate = parseLocalDate(task.due_date);
+        return dueDate !== null && dueDate < today;
+      })
+      .sort(compareTasksByDueDate);
   }, [activeTasks, today]);
 
   function formatDate(
@@ -381,11 +371,9 @@ export default function Dashboard() {
               ) : (
                 activeTasks.map(
                   (task) => {
+                    const parsedDue = parseLocalDate(task.due_date);
                     const isOverdue =
-                      task.due_date &&
-                      new Date(
-                        task.due_date,
-                      ) < today;
+                      parsedDue !== null && parsedDue < today;
 
                     return (
                       <button

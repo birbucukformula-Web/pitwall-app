@@ -1,20 +1,36 @@
 import {
   useEffect,
+  useRef,
   useState,
 } from "react";
 
-import { X } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 
 import type {
   Assignee,
+  Subtask,
   Task,
 } from "../../types/task";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { metadataApi } from "../../api/metadata";
 import { tasksApi } from "../../api/tasks";
+import AvatarContent from "../AvatarContent/AvatarContent";
 
 import "./TaskModal.css";
+
+const MIN_DATE = "2020-01-01";
+const MAX_DATE = "2099-12-31";
+
+function normalizeDateInput(raw: string): string {
+  if (!raw) return "";
+  const parts = raw.split("-");
+  if (parts.length === 3 && parts[0].length > 4) {
+    parts[0] = parts[0].slice(0, 4);
+    return parts.join("-");
+  }
+  return raw;
+}
 
 type TaskModalProps = {
   isOpen: boolean;
@@ -69,6 +85,7 @@ export default function TaskModal({
     id: m.id,
     name: m.first_name ? `${m.first_name} ${m.last_name}` : m.email,
     initials: m.first_name ? `${m.first_name[0]}${m.last_name[0]}`.toUpperCase() : m.email[0].toUpperCase(),
+    avatar: m.avatar || "",
   }));
 
   const [title, setTitle] = useState("");
@@ -91,6 +108,12 @@ export default function TaskModal({
   const [assignees, setAssignees] =
     useState<Assignee[]>([]);
 
+  const [subtasks, setSubtasks] =
+    useState<Subtask[]>([]);
+
+  const [newSubtaskTitle, setNewSubtaskTitle] =
+    useState("");
+
   const [
     showAssigneePicker,
     setShowAssigneePicker,
@@ -100,6 +123,9 @@ export default function TaskModal({
     assigneeSearch,
     setAssigneeSearch,
   ] = useState("");
+
+  const assigneeSearchInputRef =
+    useRef<HTMLInputElement | null>(null);
 
   function resetForm() {
     setTitle("");
@@ -117,6 +143,8 @@ export default function TaskModal({
     setStartDate("");
     setDueDate("");
     setAssignees([]);
+    setSubtasks([]);
+    setNewSubtaskTitle("");
     setShowAssigneePicker(false);
     setAssigneeSearch("");
   }
@@ -163,6 +191,12 @@ export default function TaskModal({
         editingTask.assignees,
       );
 
+      setSubtasks(
+        editingTask.subtasks
+          ? editingTask.subtasks.map((st) => ({ ...st }))
+          : [],
+      );
+      setNewSubtaskTitle("");
       setShowAssigneePicker(false);
       setAssigneeSearch("");
 
@@ -171,6 +205,12 @@ export default function TaskModal({
 
     resetForm();
   }, [isOpen, editingTask]);
+
+  useEffect(() => {
+    if (showAssigneePicker) {
+      assigneeSearchInputRef.current?.focus();
+    }
+  }, [showAssigneePicker]);
 
   const filteredTeamMembers =
     teamMembers.filter((member) => {
@@ -215,6 +255,30 @@ export default function TaskModal({
         member,
       ];
     });
+    setAssigneeSearch("");
+    setShowAssigneePicker(false);
+  }
+
+  function handleAddSubtask() {
+    const cleaned = newSubtaskTitle.trim();
+    if (!cleaned) return;
+    setSubtasks((prev) => [
+      ...prev,
+      { title: cleaned, is_completed: false, order: prev.length },
+    ]);
+    setNewSubtaskTitle("");
+  }
+
+  function handleToggleSubtask(index: number) {
+    setSubtasks((prev) =>
+      prev.map((st, idx) =>
+        idx === index ? { ...st, is_completed: !st.is_completed } : st,
+      ),
+    );
+  }
+
+  function handleRemoveSubtask(index: number) {
+    setSubtasks((prev) => prev.filter((_, idx) => idx !== index));
   }
 
   function handleClose() {
@@ -276,6 +340,13 @@ export default function TaskModal({
           dueDate,
 
         assignees,
+
+        subtasks: subtasks.map((st, index) => ({
+          ...(st.id ? { id: st.id } : {}),
+          title: st.title,
+          is_completed: st.is_completed,
+          order: index,
+        })),
       };
 
       onUpdate(
@@ -318,6 +389,12 @@ export default function TaskModal({
         Date.now(),
 
       assignees,
+
+      subtasks: subtasks.map((st, index) => ({
+        title: st.title,
+        is_completed: st.is_completed,
+        order: index,
+      })),
     };
 
     onCreate(
@@ -527,9 +604,10 @@ export default function TaskModal({
               <input
                 type="date"
                 value={startDate}
-                max={dueDate || undefined}
+                min={MIN_DATE}
+                max={dueDate && dueDate <= MAX_DATE ? dueDate : MAX_DATE}
                 onChange={(event) =>
-                  setStartDate(event.target.value)
+                  setStartDate(normalizeDateInput(event.target.value))
                 }
               />
             </label>
@@ -540,9 +618,10 @@ export default function TaskModal({
               <input
                 type="date"
                 value={dueDate}
-                min={startDate || undefined}
+                min={startDate && startDate >= MIN_DATE ? startDate : MIN_DATE}
+                max={MAX_DATE}
                 onChange={(event) =>
-                  setDueDate(event.target.value)
+                  setDueDate(normalizeDateInput(event.target.value))
                 }
                 onKeyDown={(event) => {
                   if (event.key.toLowerCase() === "b") {
@@ -573,9 +652,11 @@ export default function TaskModal({
                     className="selected-assignee"
                   >
                     <span>
-                      {
-                        member.initials
-                      }
+                      <AvatarContent
+                        avatar={member.avatar}
+                        initials={member.initials}
+                        alt={member.name}
+                      />
                     </span>
 
                     <strong>
@@ -602,11 +683,10 @@ export default function TaskModal({
               <button
                 type="button"
                 className="assignee-add-button"
-                onClick={() =>
-                  setShowAssigneePicker(
-                    true,
-                  )
-                }
+                onClick={() => {
+                  setAssigneeSearch("");
+                  setShowAssigneePicker((previous) => !previous);
+                }}
                 aria-label="Kişi ekle"
               >
                 +
@@ -630,11 +710,10 @@ export default function TaskModal({
                   <button
                     type="button"
                     className="assignee-panel-close"
-                    onClick={() =>
-                      setShowAssigneePicker(
-                        false,
-                      )
-                    }
+                    onClick={() => {
+                      setAssigneeSearch("");
+                      setShowAssigneePicker(false);
+                    }}
                   >
                     <X size={17} />
                   </button>
@@ -642,6 +721,7 @@ export default function TaskModal({
 
                 <div className="assignee-search">
                   <input
+                    ref={assigneeSearchInputRef}
                     type="text"
                     value={
                       assigneeSearch
@@ -690,9 +770,11 @@ export default function TaskModal({
                           }
                         >
                           <span className="assignee-member-avatar">
-                            {
-                              member.initials
-                            }
+                            <AvatarContent
+                              avatar={member.avatar}
+                              initials={member.initials}
+                              alt={member.name}
+                            />
                           </span>
 
                           <div className="assignee-member-info">
@@ -740,11 +822,10 @@ export default function TaskModal({
 
                   <button
                     type="button"
-                    onClick={() =>
-                      setShowAssigneePicker(
-                        false,
-                      )
-                    }
+                    onClick={() => {
+                      setAssigneeSearch("");
+                      setShowAssigneePicker(false);
+                    }}
                   >
                     Tamam
                   </button>
@@ -753,14 +834,81 @@ export default function TaskModal({
             )}
           </div>
 
+          <div className="task-subtasks-section">
+            <div className="task-subtasks-header">
+              <span>Alt Görevler</span>
+              {subtasks.length > 0 && (
+                <small>
+                  {subtasks.filter((st) => st.is_completed).length}/{subtasks.length} tamamlandı
+                </small>
+              )}
+            </div>
+
+            {subtasks.length > 0 && (
+              <div className="task-subtasks-list">
+                {subtasks.map((st, index) => (
+                  <div
+                    key={st.id ?? `new-${index}`}
+                    className={`task-subtask-item ${st.is_completed ? "completed" : ""}`}
+                  >
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={st.is_completed}
+                        onChange={() => handleToggleSubtask(index)}
+                      />
+                      <span>{st.title}</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="task-subtask-remove"
+                      onClick={() => handleRemoveSubtask(index)}
+                      aria-label={`${st.title} alt görevini sil`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="task-subtasks-add">
+              <input
+                type="text"
+                placeholder="Alt görev ekle..."
+                value={newSubtaskTitle}
+                onChange={(event) => setNewSubtaskTitle(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    handleAddSubtask();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="task-subtasks-add-btn"
+                onClick={handleAddSubtask}
+                disabled={!newSubtaskTitle.trim()}
+              >
+                <Plus size={15} />
+                Ekle
+              </button>
+            </div>
+          </div>
+
           {editingTask && (
             <div className="task-activities-section" style={{ marginTop: "24px", borderTop: "1px solid var(--border-color)", paddingTop: "16px" }}>
               <h4 style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-color)", marginBottom: "12px" }}>Aktiviteler ve Yorumlar</h4>
               <div className="task-activities-list" style={{ maxHeight: "200px", overflowY: "auto", marginBottom: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
                 {activities.map((act: any) => (
                   <div key={act.id} style={{ fontSize: "13px", display: "flex", gap: "8px" }}>
-                    <div className="assignee-avatar" style={{ width: "24px", height: "24px", fontSize: "10px", flexShrink: 0 }}>
-                      {act.user_info?.initials}
+                    <div className="assignee-avatar" style={{ width: "24px", height: "24px", fontSize: "10px", flexShrink: 0, overflow: "hidden", borderRadius: "50%" }}>
+                      <AvatarContent
+                        avatar={act.user_info?.avatar}
+                        initials={act.user_info?.initials ?? "?"}
+                        alt={act.user_info?.name ?? "Kullanıcı"}
+                      />
                     </div>
                     <div>
                       <div style={{ fontWeight: 500, color: "var(--text-color)" }}>

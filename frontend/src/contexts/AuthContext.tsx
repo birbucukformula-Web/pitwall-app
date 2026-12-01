@@ -10,6 +10,7 @@ interface AuthContextType {
   isLoading: boolean;
   login: (credentials: Record<string, string>) => Promise<void>;
   logout: () => void;
+  updateUser: (nextUser: UserResponse) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -61,6 +62,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
   };
 
+  const updateUser = (nextUser: UserResponse) => {
+    setUser(nextUser);
+    queryClient.setQueryData(["me"], nextUser);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -69,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         login,
         logout,
+        updateUser,
       }}
     >
       {children}

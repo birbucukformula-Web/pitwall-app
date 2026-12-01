@@ -276,6 +276,9 @@
 
 .profile-theme-button {
   height: 38px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 
   padding: 0 14px;
 
@@ -287,10 +290,76 @@
   border: 1px solid var(--border);
   border-radius: 7px;
 
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 
   cursor: not-allowed;
+}
+
+.profile-avatar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-theme-button--outline {
+  background: var(--surface-soft);
+  color: var(--text);
+  border-color: var(--border);
+  cursor: pointer;
+}
+
+.profile-theme-button--outline:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.profile-theme-button--danger {
+  background: rgba(239, 68, 68, 0.08);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.25);
+  padding: 0 10px;
+  cursor: pointer;
+}
+
+.profile-theme-button--danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.profile-theme-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.profile-avatar-error {
+  padding: 10px 28px;
+  color: #ef4444;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(239, 68, 68, 0.08);
+  border-top: 1px solid rgba(239, 68, 68, 0.2);
+}
+
+.avatar-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.avatar-picker-header .avatar-picker-title {
+  margin: 0;
+}
+
+.avatar-custom-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .profile-theme-button--active {

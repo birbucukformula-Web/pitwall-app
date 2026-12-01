@@ -255,6 +255,12 @@
     1px solid var(--border-soft);
 }
 
+.task-footer-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .task-date {
   display: flex;
   align-items: center;
@@ -263,6 +269,15 @@
   color: var(--text-muted);
 
   font-size: 10px;
+}
+
+.task-subtask-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
 }
 
 /* =========================
@@ -282,6 +297,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
 
   margin-left: -4px;
 

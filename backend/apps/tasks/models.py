@@ -62,6 +62,21 @@ class Task(models.Model):
     def __str__(self):
         return self.title
 
+
+class Subtask(models.Model):
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name='subtasks')
+    title = models.CharField(max_length=255)
+    is_completed = models.BooleanField(default=False)
+    order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['order', 'id']
+
+    def __str__(self):
+        return f"{self.task.title} -> {self.title}"
+
+
 class TaskActivity(models.Model):
     class ActivityType(models.TextChoices):
         COMMENT = 'comment', 'Comment'

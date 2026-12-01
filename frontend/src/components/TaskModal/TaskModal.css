@@ -248,6 +248,7 @@
   justify-content: center;
 
   flex-shrink: 0;
+  overflow: hidden;
 
   background: #202020;
   color: #ffffff;
@@ -467,6 +468,7 @@
   justify-content: center;
 
   flex-shrink: 0;
+  overflow: hidden;
 
   background: #202020;
   color: #ffffff;
@@ -647,6 +649,148 @@
   font-size: 11px;
 
   text-align: center;
+}
+
+/* SUBTASKS IN MODAL */
+
+.task-subtasks-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.task-subtasks-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.task-subtasks-header span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.task-subtasks-header small {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.task-subtasks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.task-subtask-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.task-subtask-item label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.task-subtask-item input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.task-subtask-item span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.task-subtask-item.completed span {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.task-subtask-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-muted);
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.task-subtask-remove:hover {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.task-subtasks-add {
+  display: flex;
+  gap: 8px;
+}
+
+.task-subtasks-add input {
+  flex: 1;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--surface-soft);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12px;
+  outline: none;
+}
+
+.task-subtasks-add input:focus {
+  border-color: var(--accent);
+}
+
+.task-subtasks-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 13px;
+  background: var(--surface-soft);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.task-subtasks-add-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.task-subtasks-add-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* RESPONSIVE */

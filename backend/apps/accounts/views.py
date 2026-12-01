@@ -7,6 +7,7 @@ from .models import Notification
 from .serializers import (
     CustomTokenObtainPairSerializer,
     UserSerializer,
+    UserMeUpdateSerializer,
     UserRegistrationSerializer,
     MemberAdminUpdateSerializer,
     NotificationSerializer,
@@ -19,13 +20,25 @@ User = get_user_model()
 class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
-# /auth/me/ endpoint'i (O an giriş yapmış kullanıcının kendi bilgilerini döner)
-class UserMeView(generics.RetrieveAPIView):
-    serializer_class = UserSerializer
+# /auth/me/ endpoint'i (O an giriş yapmış kullanıcının kendi bilgilerini döner/günceller)
+class UserMeView(generics.RetrieveUpdateAPIView):
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.request.method in ('PATCH', 'PUT'):
+            return UserMeUpdateSerializer
+        return UserSerializer
 
     def get_object(self):
         return self.request.user
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(UserSerializer(instance).data)
 
 # /members/ endpoint'i (Kullanıcı ile aynı organizasyondaki kullanıcıları listeler)
 class MemberListView(generics.ListAPIView):
