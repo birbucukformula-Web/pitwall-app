@@ -9,7 +9,7 @@ from apps.tasks.models import Task
 class TaskAPITests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.org = Organization.objects.create(name="1.5 Adana Racing", slug="1-5-adana")
+        self.org = Organization.objects.create(name="1.5 Adana Temren", slug="1-5-adana")
         self.unit = Unit.objects.create(name="Yazılım Ekibi", code="YZL", organization=self.org)
         self.user = User.objects.create_user(
             username="testuser",
@@ -117,7 +117,7 @@ class TaskAPITests(TestCase):
 class RoleBasedAccessTests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.org = Organization.objects.create(name="1.5 Adana Racing", slug="1-5-adana")
+        self.org = Organization.objects.create(name="1.5 Adana Temren", slug="1-5-adana")
         
         # 3 seviyeli ağaç
         self.yazilim = Unit.objects.create(organization=self.org, name="Yazılım", parent=None)

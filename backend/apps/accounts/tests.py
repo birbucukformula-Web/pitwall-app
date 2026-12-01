@@ -8,7 +8,7 @@ from apps.organizations.models import Organization
 class AccountTests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.org = Organization.objects.create(name="1.5 Adana Racing", slug="1-5-adana")
+        self.org = Organization.objects.create(name="1.5 Adana Temren", slug="1-5-adana")
         self.user = User.objects.create_user(
             username="testuser",
             email="test@pitwall.app",
