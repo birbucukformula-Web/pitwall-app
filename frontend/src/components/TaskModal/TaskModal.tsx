@@ -80,13 +80,31 @@ export default function TaskModal({
     }
   });
 
-  // Convert Members to Assignees for the UI
-  const teamMembers: Assignee[] = members.map(m => ({
-    id: m.id,
-    name: m.first_name ? `${m.first_name} ${m.last_name}` : m.email,
-    initials: m.first_name ? `${m.first_name[0]}${m.last_name[0]}`.toUpperCase() : m.email[0].toUpperCase(),
-    avatar: m.avatar || "",
-  }));
+  // Convert eligible Members for selected unit to Assignees for the UI
+  function canMemberAccessUnit(
+    member: { role: string; accessible_unit_ids?: number[] | null },
+    targetUnitId: number | null,
+  ): boolean {
+    if (!targetUnitId || member.role === "captain") {
+      return true;
+    }
+    if (!Array.isArray(member.accessible_unit_ids)) {
+      return true;
+    }
+    return member.accessible_unit_ids.includes(targetUnitId);
+  }
+
+  const [unitId, setUnitId] = useState("");
+  const selectedUnitIdNum = unitId ? Number(unitId) : null;
+
+  const teamMembers: Assignee[] = members
+    .filter((member) => canMemberAccessUnit(member, selectedUnitIdNum))
+    .map((m) => ({
+      id: m.id,
+      name: m.first_name ? `${m.first_name} ${m.last_name}` : m.email,
+      initials: m.first_name ? `${m.first_name[0]}${m.last_name[0]}`.toUpperCase() : m.email[0].toUpperCase(),
+      avatar: m.avatar || "",
+    }));
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -94,7 +112,6 @@ export default function TaskModal({
 
   // We use string here, but will handle empty state.
   const [projectId, setProjectId] = useState("");
-  const [unitId, setUnitId] = useState("");
 
   const [priority, setPriority] =
     useState<Task["priority"]>("medium");
@@ -539,13 +556,19 @@ export default function TaskModal({
                 }
                 onChange={(
                   event,
-                ) =>
-                  setUnitId(
-                    event
-                      .target
-                      .value,
-                  )
-                }
+                ) => {
+                  const nextUnitId = event.target.value;
+                  setUnitId(nextUnitId);
+                  const nextUnitNum = nextUnitId ? Number(nextUnitId) : null;
+                  if (nextUnitNum) {
+                    setAssignees((previous) =>
+                      previous.filter((assignee) => {
+                        const member = members.find((m) => m.id === assignee.id);
+                        return member ? canMemberAccessUnit(member, nextUnitNum) : true;
+                      }),
+                    );
+                  }
+                }}
               >
                 {units.map(
                   (

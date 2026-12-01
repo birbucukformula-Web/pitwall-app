@@ -12,7 +12,7 @@ from .serializers import (
     MemberAdminUpdateSerializer,
     NotificationSerializer,
 )
-from .permissions import IsAuthenticatedOrgMember, IsCaptain
+from .permissions import IsAuthenticatedOrgMember, IsCaptain, filter_accessible_notifications
 
 User = get_user_model()
 
@@ -115,7 +115,10 @@ class NotificationListView(generics.ListAPIView):
 
     def get_queryset(self):
         user = self.request.user
-        qs = Notification.objects.filter(recipient=user).select_related('actor', 'task')
+        qs = filter_accessible_notifications(
+            user,
+            Notification.objects.filter(recipient=user).select_related('actor', 'task')
+        )
         status_param = self.request.query_params.get('status')
         if status_param == 'unread':
             qs = qs.filter(is_read=False)
@@ -131,7 +134,11 @@ class NotificationReadView(generics.UpdateAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        return Notification.objects.filter(recipient=self.request.user)
+        user = self.request.user
+        return filter_accessible_notifications(
+            user,
+            Notification.objects.filter(recipient=user)
+        )
 
     def patch(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -151,9 +158,9 @@ class NotificationMarkAllReadView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
-        updated_count = Notification.objects.filter(
-            recipient=request.user,
-            is_read=False
+        updated_count = filter_accessible_notifications(
+            request.user,
+            Notification.objects.filter(recipient=request.user, is_read=False)
         ).update(is_read=True)
         return Response({
             "status": "success",
@@ -169,9 +176,9 @@ class NotificationUnreadCountView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
-        count = Notification.objects.filter(
-            recipient=request.user,
-            is_read=False
+        count = filter_accessible_notifications(
+            request.user,
+            Notification.objects.filter(recipient=request.user, is_read=False)
         ).count()
         return Response({"unread_count": count}, status=status.HTTP_200_OK)
 

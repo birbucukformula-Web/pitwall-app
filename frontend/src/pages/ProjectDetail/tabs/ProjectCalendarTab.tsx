@@ -1,4 +1,4 @@
-﻿
+
 import { useMemo, useState } from "react";
 import {
   CalendarDays,
@@ -15,6 +15,7 @@ import "./ProjectCalendarTab.css";
 interface Props {
   project: { name: string };
   tasks: Task[];
+  readOnly?: boolean;
 }
 
 type TimelineTask = Task & {
@@ -102,6 +103,7 @@ function getPriorityLabel(
 export default function ProjectCalendarTab({
   project,
   tasks,
+  readOnly = false,
 }: Props) {
   const today = useMemo(
     () => normalizeDate(new Date()),
@@ -694,6 +696,7 @@ export default function ProjectCalendarTab({
       <TaskDrawer
         task={selectedTask}
         onClose={closeTask}
+        readOnly={readOnly}
       />
     </div>
   );

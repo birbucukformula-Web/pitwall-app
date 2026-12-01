@@ -324,4 +324,85 @@ class RoleBasedAccessTests(TestCase):
         patch_res = self.client.patch(f'/api/v1/tasks/{self.task_web.id}/', {'status': 'done'})
         self.assertIn(patch_res.status_code, [status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND])
 
+        # Web görevine yorum yapamamalı (403 veya 404)
+        comment_res = self.client.post(f'/api/v1/tasks/{self.task_web.id}/activities/', {'content': 'Yetkisiz yorum'})
+        self.assertIn(comment_res.status_code, [status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND])
+
+        # Kendi birimi Gömülü'deki görevi yetkisiz Web birimine taşıyamamalı (403)
+        move_res = self.client.patch(f'/api/v1/tasks/{self.task_gomulu.id}/', {'unit': self.web.id})
+        self.assertEqual(move_res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_inaccessible_unit_hides_and_suppresses_notifications_and_stats(self):
+        """Erişim sahibi olunmayan birimlerden görev/yorum bildirimi gelmez ve API'de gizlenir."""
+        from apps.accounts.models import Notification
+        from apps.tasks.models import TaskActivity
+
+        # Web birimi üyesi oluştur
+        web_member = User.objects.create_user(
+            username="member_web", email="webmem@pitwall.app", password="pitwall123",
+            organization=self.org, role="member", unit=self.web
+        )
+
+        # 1. Erişimi olmayan Gömülü üyesi (member_gomulu), Web görevine atansa bile sinyal bildirim üretmemeli
+        self.task_web.assigned_to.add(self.member_gomulu, web_member)
+        self.assertFalse(
+            Notification.objects.filter(recipient=self.member_gomulu, task=self.task_web).exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(recipient=web_member, task=self.task_web, type="task_assigned").exists()
+        )
+
+        # 2. Web görevinde durum değişikliği ve yorum member_gomulu'ye bildirim üretmemeli, web_member'a üretmeli
+        self.task_web.status = Task.Status.IN_PROGRESS
+        self.task_web.save()
+        TaskActivity.objects.create(
+            task=self.task_web,
+            user=self.lead_gomulu,
+            activity_type=TaskActivity.ActivityType.COMMENT,
+            content="Web ekibi yorumu"
+        )
+        self.assertFalse(
+            Notification.objects.filter(recipient=self.member_gomulu, task=self.task_web).exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(recipient=web_member, task=self.task_web, type="comment").exists()
+        )
+
+        # 3. DB'de önceden kalmış erişilemeyen birim bildirimi varsa bile API liste ve sayaçlarında gizlenmeli
+        stale_notif = Notification.objects.create(
+            recipient=self.member_gomulu,
+            task=self.task_web,
+            type=Notification.NotificationType.COMMENT,
+            title="Eski Web Bildirimi",
+            message="Görünmemeli",
+        )
+        # Kendi erişebildiği birimde gerçek bildirim ve genel duyuru
+        self.task_gomulu.assigned_to.add(self.member_gomulu)
+        announcement = Notification.objects.create(
+            recipient=self.member_gomulu,
+            type=Notification.NotificationType.ANNOUNCEMENT,
+            title="Takım Duyurusu",
+            message="Herkese açık",
+        )
+
+        self.client.force_authenticate(user=self.member_gomulu)
+        list_res = self.client.get('/api/v1/notifications/')
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        notif_ids = [n['id'] for n in list_res.data]
+        self.assertNotIn(stale_notif.id, notif_ids)
+        self.assertIn(announcement.id, notif_ids)
+
+        unread_res = self.client.get('/api/v1/notifications/unread-count/')
+        self.assertEqual(unread_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(unread_res.data['unread_count'], 2)  # task_gomulu + announcement (stale_notif hariç)
+
+        # Gizli bildirimi tekil okuma da 404 dönmeli
+        read_hidden = self.client.patch(f'/api/v1/notifications/{stale_notif.id}/read/', {'is_read': True})
+        self.assertEqual(read_hidden.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Özet istatistiklerde erişilemeyen Web görevi sayılmamalı (Yazılım, Gömülü, Teknofest = 3; Web hariç)
+        stats_res = self.client.get('/api/v1/stats/summary/')
+        self.assertEqual(stats_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(stats_res.data['total'], 3)
+
 

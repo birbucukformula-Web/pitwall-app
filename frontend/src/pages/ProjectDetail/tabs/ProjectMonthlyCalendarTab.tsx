@@ -18,6 +18,7 @@ interface Props {
     name: string;
   };
   tasks: Task[];
+  readOnly?: boolean;
 }
 
 type CalendarView = "month" | "week";
@@ -293,6 +294,7 @@ function getWeekBars<
 export default function ProjectMonthlyCalendarTab({
   project,
   tasks,
+  readOnly = false,
 }: Props) {
   const [currentDate, setCurrentDate] = useState(
     () => new Date()
@@ -872,6 +874,7 @@ export default function ProjectMonthlyCalendarTab({
       <TaskDrawer
         task={selectedTask}
         onClose={closeTask}
+        readOnly={readOnly}
       />
     </div>
   );

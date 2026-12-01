@@ -11,6 +11,7 @@ from apps.accounts.permissions import (
     IsAuthenticatedOrgMember,
     get_visible_unit_ids,
     get_write_unit_ids,
+    user_can_access_task_unit,
     user_can_write_task,
 )
 
@@ -43,10 +44,14 @@ class TaskViewSet(viewsets.ModelViewSet):
             and self.request.method == 'GET'
         )
         visible_ids = get_visible_unit_ids(user)
-        if visible_ids is not None and not is_readonly_board_query and not is_readonly_detail_get:
-            # captain değil → sadece kendi yolundaki birimler
-            # unit=None olan görevler görünmez (captain'a özel genel görevler)
-            queryset = queryset.filter(unit_id__in=visible_ids)
+        if visible_ids is not None:
+            if not is_readonly_board_query and not is_readonly_detail_get:
+                # captain değil → sadece kendi yolundaki birimler
+                # unit=None olan görevler görünmez (captain'a özel genel görevler)
+                queryset = queryset.filter(unit_id__in=visible_ids)
+            else:
+                # Salt okunur sorguda da birimsiz (captain-özel) görevler görünmez
+                queryset = queryset.filter(unit__isnull=False)
 
         project_param = self.request.query_params.get('project')
         if project_param:
@@ -83,17 +88,15 @@ class TaskViewSet(viewsets.ModelViewSet):
                     message="Görev oluşturma yetkiniz yok."
                 )
 
+    def _validate_write_unit(self, user, unit, message="Bu birime görev oluşturma yetkiniz yok."):
+        write_ids = get_write_unit_ids(user)
+        if write_ids is not None and (not unit or unit.id not in write_ids):
+            self.permission_denied(self.request, message=message)
+
     def perform_create(self, serializer):
         self.check_write_permission()  # member ise 403
         user = self.request.user
-        write_ids = get_write_unit_ids(user)
-        unit = serializer.validated_data.get('unit')
-        if write_ids is not None:
-            if not unit or unit.id not in write_ids:
-                self.permission_denied(
-                    self.request,
-                    message="Bu birime görev oluşturma yetkiniz yok."
-                )
+        self._validate_write_unit(user, serializer.validated_data.get('unit'))
         task = serializer.save(organization=user.organization)
         TaskActivity.objects.create(
             task=task,
@@ -118,6 +121,12 @@ class TaskViewSet(viewsets.ModelViewSet):
                 )
         else:
             self.check_write_permission(task=old_task)
+            if 'unit' in serializer.validated_data:
+                self._validate_write_unit(
+                    user,
+                    serializer.validated_data.get('unit'),
+                    message="Görevi erişiminiz olmayan bir birime taşıyamazsınız."
+                )
 
         task = serializer.save()
 
@@ -141,6 +150,11 @@ class TaskViewSet(viewsets.ModelViewSet):
         task = self.get_object()
         
         if request.method == 'POST':
+            if not user_can_access_task_unit(request.user, task):
+                self.permission_denied(
+                    request,
+                    message="Erişim sahibi olmadığınız bir birimin görevine yorum yapamazsınız."
+                )
             content = request.data.get('content')
             if not content:
                 return Response({"error": "Content is required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -219,8 +233,11 @@ class TaskSummaryStatsView(views.APIView):
         if not hasattr(user, 'organization') or not user.organization:
             return Response({"error": "No organization associated with user."}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Temel queryset (kullanıcının organizasyonuna ait görevler)
+        # Temel queryset (kullanıcının organizasyonuna ait erişilebilir görevler)
         queryset = Task.objects.filter(organization=user.organization)
+        visible_ids = get_visible_unit_ids(user)
+        if visible_ids is not None:
+            queryset = queryset.filter(unit_id__in=visible_ids)
         
         total_tasks = queryset.count()
         todo_tasks = queryset.filter(status=Task.Status.TODO).count()

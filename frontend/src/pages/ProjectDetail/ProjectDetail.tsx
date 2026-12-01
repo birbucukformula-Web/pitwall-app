@@ -288,6 +288,7 @@ export default function ProjectDetail() {
           <ProjectCalendarTab
             project={project}
             tasks={tasks}
+            readOnly={isReadOnlyDepartment}
           />
         )}
 
@@ -295,6 +296,7 @@ export default function ProjectDetail() {
           <ProjectMonthlyCalendarTab
             project={project}
             tasks={tasks}
+            readOnly={isReadOnlyDepartment}
           />
         )}
 

@@ -182,8 +182,12 @@ export default function TaskDrawer({
 
   if (!task) return null;
 
+  const isReadOnly =
+    readOnly ||
+    (Boolean(task.unit) && !permissions.canAccessUnit(task.unit!.id));
+
   const canManageSubtasks =
-    !readOnly &&
+    !isReadOnly &&
     permissions.canEditTask &&
     (task.unit
       ? permissions.canAccessUnit(task.unit.id)
@@ -239,7 +243,7 @@ export default function TaskDrawer({
   }
 
   const showCompleteAction =
-    !readOnly &&
+    !isReadOnly &&
     Boolean(onToggleComplete) &&
     (
       task.status !== "done" ||
@@ -270,7 +274,7 @@ export default function TaskDrawer({
           </div>
 
           <div className="drawer-header-actions">
-            {!readOnly && onEdit && (
+            {!isReadOnly && onEdit && (
               <button
                 type="button"
                 className="drawer-edit"
@@ -286,7 +290,7 @@ export default function TaskDrawer({
               </button>
             )}
 
-            {!readOnly && onDelete && (
+            {!isReadOnly && onDelete && (
               <button
                 type="button"
                 className="drawer-delete"
@@ -529,9 +533,9 @@ export default function TaskDrawer({
                       <input
                         type="checkbox"
                         checked={st.is_completed}
-                        disabled={readOnly || toggleSubtaskMutation.isPending}
+                        disabled={isReadOnly || toggleSubtaskMutation.isPending}
                         onChange={() => {
-                          if (readOnly || !st.id) return;
+                          if (isReadOnly || !st.id) return;
                           toggleSubtaskMutation.mutate({
                             subtaskId: st.id,
                             is_completed: !st.is_completed,
@@ -673,7 +677,7 @@ export default function TaskDrawer({
 
         {/* COMMENT COMPOSER */}
 
-        {readOnly ? (
+        {isReadOnly ? (
           <div className="drawer-readonly-note">
             <Lock size={14} />
             <span>Bu departmanda yalnızca salt okunur görüntüleme yetkiniz var.</span>

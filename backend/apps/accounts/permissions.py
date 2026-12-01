@@ -10,6 +10,7 @@ Yardımcı fonksiyonlar `Unit.get_visible_unit_ids()` ve
 `Unit.get_descendant_ids()` metodlarına dayanır.
 """
 
+from django.db.models import Q
 from rest_framework.permissions import BasePermission
 
 
@@ -66,6 +67,58 @@ def user_can_write_task(user, task):
         return False  # unit'siz göreve lead de yazamaz
 
     return task.unit_id in write_ids
+
+
+def user_can_access_task_unit(user, task):
+    """
+    Kullanıcının görevin ait olduğu birime erişim yetkisi olup olmadığını döner.
+    Erişim sahibi olunmayan birimlerden yorum veya görev bildirimi gitmesini engeller.
+    """
+    if (
+        not user
+        or not getattr(user, 'is_authenticated', False)
+        or not getattr(user, 'is_active', False)
+    ):
+        return False
+
+    if not task or not getattr(user, 'organization_id', None) or user.organization_id != task.organization_id:
+        return False
+
+    visible_ids = get_visible_unit_ids(user)
+    if visible_ids is None:
+        return True  # captain
+
+    if task.unit_id is None:
+        return True  # birimsiz genel görev (org içi)
+
+    return task.unit_id in visible_ids
+
+
+def filter_accessible_notifications(user, queryset):
+    """
+    Kullanıcının erişim sahibi olmadığı birimlere ait görev bildirimlerini filtreler.
+    """
+    if (
+        not user
+        or not getattr(user, 'is_authenticated', False)
+        or not getattr(user, 'is_active', False)
+    ):
+        return queryset.none()
+
+    if not getattr(user, 'organization_id', None):
+        return queryset.filter(task__isnull=True)
+
+    visible_ids = get_visible_unit_ids(user)
+    if visible_ids is None:
+        return queryset.filter(
+            Q(task__isnull=True) | Q(task__organization_id=user.organization_id)
+        )
+
+    return queryset.filter(
+        Q(task__isnull=True)
+        | Q(task__organization_id=user.organization_id, task__unit__isnull=True)
+        | Q(task__organization_id=user.organization_id, task__unit_id__in=visible_ids)
+    )
 
 
 # ── DRF Permission Sınıfları ──────────────────────────────────────────────────

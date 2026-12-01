@@ -6,6 +6,7 @@ import {
 } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { notificationsApi, resolveNotificationLink } from "../api/notifications";
+import { useAuth } from "./AuthContext";
 
 export type NotificationType =
   | "task_assigned"
@@ -47,16 +48,17 @@ export function NotificationProvider({
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
-  const hasAuth = !!localStorage.getItem("access");
+  const { isAuthenticated, user } = useAuth();
+  const notificationsQueryKey = ["notifications", user?.id] as const;
 
   const {
     data: notifications = [],
     isLoading,
     refetch,
   } = useQuery({
-    queryKey: ["notifications"],
+    queryKey: notificationsQueryKey,
     queryFn: () => notificationsApi.getNotifications(),
-    enabled: hasAuth,
+    enabled: isAuthenticated,
     refetchInterval: 30000, // 30 saniyede bir arka planda kontrol et
     refetchOnWindowFocus: true,
   });
@@ -69,11 +71,11 @@ export function NotificationProvider({
   const markAsReadMutation = useMutation({
     mutationFn: (id: number) => notificationsApi.markAsRead(id),
     onMutate: async (id: number) => {
-      await queryClient.cancelQueries({ queryKey: ["notifications"] });
-      const previous = queryClient.getQueryData<NotificationItem[]>(["notifications"]);
+      await queryClient.cancelQueries({ queryKey: notificationsQueryKey });
+      const previous = queryClient.getQueryData<NotificationItem[]>(notificationsQueryKey);
       if (previous) {
         queryClient.setQueryData<NotificationItem[]>(
-          ["notifications"],
+          notificationsQueryKey,
           previous.map((n) => (n.id === id ? { ...n, isRead: true } : n))
         );
       }
@@ -81,7 +83,7 @@ export function NotificationProvider({
     },
     onError: (_err, _id, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(["notifications"], context.previous);
+        queryClient.setQueryData(notificationsQueryKey, context.previous);
       }
     },
     onSettled: () => {
@@ -92,11 +94,11 @@ export function NotificationProvider({
   const markAllAsReadMutation = useMutation({
     mutationFn: () => notificationsApi.markAllAsRead(),
     onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: ["notifications"] });
-      const previous = queryClient.getQueryData<NotificationItem[]>(["notifications"]);
+      await queryClient.cancelQueries({ queryKey: notificationsQueryKey });
+      const previous = queryClient.getQueryData<NotificationItem[]>(notificationsQueryKey);
       if (previous) {
         queryClient.setQueryData<NotificationItem[]>(
-          ["notifications"],
+          notificationsQueryKey,
           previous.map((n) => ({ ...n, isRead: true }))
         );
       }
@@ -104,7 +106,7 @@ export function NotificationProvider({
     },
     onError: (_err, _vars, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(["notifications"], context.previous);
+        queryClient.setQueryData(notificationsQueryKey, context.previous);
       }
     },
     onSettled: () => {
@@ -118,7 +120,7 @@ export function NotificationProvider({
 
   async function markManyAsRead(ids: number[]) {
     if (!ids || ids.length === 0) return;
-    queryClient.setQueryData<NotificationItem[]>(["notifications"], (old) => {
+    queryClient.setQueryData<NotificationItem[]>(notificationsQueryKey, (old) => {
       if (!old) return [];
       return old.map((n) => (ids.includes(n.id) ? { ...n, isRead: true } : n));
     });

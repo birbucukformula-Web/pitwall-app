@@ -10,6 +10,7 @@ export interface Member {
   role: string;
   unit_id?: number | null;
   unit_name?: string | null;
+  accessible_unit_ids?: number[] | null;
   is_active?: boolean;
   date_joined?: string;
   avatar?: string;

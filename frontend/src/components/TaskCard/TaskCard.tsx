@@ -10,7 +10,9 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
 import type { Task } from "../../types/task";
+import { useAuth } from "../../contexts/AuthContext";
 import { useNotifications } from "../../contexts/NotificationContext";
+import { getPermissions } from "../../utils/permissions";
 import AvatarContent from "../AvatarContent/AvatarContent";
 
 import "./TaskCard.css";
@@ -32,19 +34,26 @@ export default function TaskCard({
 }: TaskCardProps) {
   const [showMenu, setShowMenu] = useState(false);
 
+  const { user } = useAuth();
+  const permissions = getPermissions(user);
+  const canViewTaskNotifications =
+    !task.unit || permissions.canAccessUnit(task.unit.id);
+
   const {
     notifications,
     markManyAsRead,
   } = useNotifications();
 
-  const unreadCommentNotificationIds = notifications
-    .filter(
-      (notification) =>
-        notification.type === "comment" &&
-        notification.taskId === task.id &&
-        !notification.isRead,
-    )
-    .map((notification) => notification.id);
+  const unreadCommentNotificationIds = canViewTaskNotifications
+    ? notifications
+        .filter(
+          (notification) =>
+            notification.type === "comment" &&
+            notification.taskId === task.id &&
+            !notification.isRead,
+        )
+        .map((notification) => notification.id)
+    : [];
 
   const hasUnreadComment =
     unreadCommentNotificationIds.length > 0;
