@@ -1,4 +1,9 @@
 import re
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils.encoding import force_str
+from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from .models import User, Notification
@@ -154,3 +159,71 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         user.set_password(validated_data['password'])
         user.save()
         return user
+
+
+def _resolve_reset_user(uid, token):
+    """Base64 UID ve tek kullanımlık token'ı doğrular, aktif kullanıcıyı döner."""
+    try:
+        user_pk = force_str(urlsafe_base64_decode(uid))
+        user = User.objects.filter(pk=user_pk, is_active=True).first()
+    except (TypeError, ValueError, OverflowError):
+        user = None
+
+    if user is None or not default_token_generator.check_token(user, token):
+        raise serializers.ValidationError("Bu şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş.")
+    return user
+
+
+def _validate_new_password(password, user):
+    try:
+        validate_password(password, user=user)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError(list(exc.messages))
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField(
+        error_messages={'invalid': 'Geçerli bir e-posta adresi girin.'}
+    )
+
+    def validate_email(self, value):
+        return value.strip()
+
+
+class PasswordResetValidateSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+
+    def validate(self, attrs):
+        attrs['user'] = _resolve_reset_user(attrs['uid'], attrs['token'])
+        return attrs
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        user = _resolve_reset_user(attrs['uid'], attrs['token'])
+        _validate_new_password(attrs['new_password'], user)
+        attrs['user'] = user
+        return attrs
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True)
+
+    def validate_current_password(self, value):
+        user = self.context['request'].user
+        if not user.check_password(value):
+            raise serializers.ValidationError("Mevcut şifreniz hatalı.")
+        return value
+
+    def validate(self, attrs):
+        user = self.context['request'].user
+        if attrs['current_password'] == attrs['new_password']:
+            raise serializers.ValidationError({"new_password": "Yeni şifreniz mevcut şifrenizle aynı olamaz."})
+        _validate_new_password(attrs['new_password'], user)
+        return attrs

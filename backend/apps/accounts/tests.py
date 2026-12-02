@@ -472,6 +472,131 @@ class AccountTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.role, 'member')
 
+    def test_password_reset_email_flow_single_use_and_origin_safety(self):
+        import re
+        from unittest.mock import patch
+        from django.core import mail
+        from django.test import override_settings
+
+        # 1. Bilinmeyen e-posta -> yine 200 nötr yanıt döner ve mail gönderilmez (user enumeration koruması)
+        unknown_res = self.client.post('/api/v1/auth/password-reset/', {'email': 'yok@pitwall.app'})
+        self.assertEqual(unknown_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 0)
+
+        # 2. Pasif bekleyen kullanıcı için mail gitmemeli
+        User.objects.create_user(
+            username="pending_pw",
+            email="pending_pw@pitwall.app",
+            password="pitwall123",
+            is_active=False,
+        )
+        pending_res = self.client.post('/api/v1/auth/password-reset/', {'email': 'pending_pw@pitwall.app'})
+        self.assertEqual(pending_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 0)
+
+        # 3. Geçerli kullanıcı + izinli ve izinsiz Origin testi
+        with override_settings(
+            FRONTEND_URL='',
+            CORS_ALLOWED_ORIGINS=['https://pitwall-test.onrender.com', 'https://pitwall-app-frontend.onrender.com'],
+        ):
+            evil_res = self.client.post(
+                '/api/v1/auth/password-reset/',
+                {'email': 'TEST@PITWALL.APP'},
+                HTTP_ORIGIN='https://evil.com',
+            )
+            self.assertEqual(evil_res.status_code, status.HTTP_200_OK)
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertIn('https://pitwall-test.onrender.com/reset-password?', mail.outbox[0].body)
+            self.assertNotIn('evil.com', mail.outbox[0].body)
+
+            allowed_res = self.client.post(
+                '/api/v1/auth/password-reset/',
+                {'email': 'test@pitwall.app'},
+                HTTP_ORIGIN='https://pitwall-app-frontend.onrender.com',
+            )
+            self.assertEqual(allowed_res.status_code, status.HTTP_200_OK)
+            self.assertEqual(len(mail.outbox), 2)
+            self.assertIn('https://pitwall-app-frontend.onrender.com/reset-password?', mail.outbox[1].body)
+
+        match = re.search(r'uid=([^&\s]+)&token=([^\s]+)', mail.outbox[1].body)
+        self.assertIsNotNone(match)
+        uid, token = match.group(1), match.group(2)
+
+        # 4. Token doğrulama
+        val_ok = self.client.post('/api/v1/auth/password-reset/validate/', {'uid': uid, 'token': token})
+        self.assertEqual(val_ok.status_code, status.HTTP_200_OK)
+        self.assertTrue(val_ok.data['valid'])
+
+        val_bad = self.client.post('/api/v1/auth/password-reset/validate/', {'uid': uid, 'token': 'wrong-token'})
+        self.assertEqual(val_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 5. Zayıf şifre reddedilmeli (400)
+        weak_confirm = self.client.post('/api/v1/auth/password-reset/confirm/', {
+            'uid': uid,
+            'token': token,
+            'new_password': '123',
+        })
+        self.assertEqual(weak_confirm.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 6. Güçlü şifre ile sıfırlama başarılı olmalı ve aynı token tekrar kullanılmamalı
+        ok_confirm = self.client.post('/api/v1/auth/password-reset/confirm/', {
+            'uid': uid,
+            'token': token,
+            'new_password': 'NewStrongPassword2026!',
+        })
+        self.assertEqual(ok_confirm.status_code, status.HTTP_200_OK)
+
+        reuse_val = self.client.post('/api/v1/auth/password-reset/validate/', {'uid': uid, 'token': token})
+        self.assertEqual(reuse_val.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 7. Eski şifreyle giriş reddedilmeli, yeni şifreyle başarılı olmalı
+        old_login = self.client.post('/api/v1/auth/login/', {'username': 'testuser', 'password': 'pitwall123'})
+        self.assertEqual(old_login.status_code, status.HTTP_401_UNAUTHORIZED)
+        new_login = self.client.post('/api/v1/auth/login/', {'username': 'testuser', 'password': 'NewStrongPassword2026!'})
+        self.assertEqual(new_login.status_code, status.HTTP_200_OK)
+
+        # 8. E-posta altyapısı yapılandırılmadığında 503 dönmeli
+        with patch('apps.accounts.views.is_email_delivery_configured', return_value=False):
+            unconfigured = self.client.post('/api/v1/auth/password-reset/', {'email': 'test@pitwall.app'})
+            self.assertEqual(unconfigured.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    def test_authenticated_change_password(self):
+        # Yetkisiz istek 401
+        unauth = self.client.post('/api/v1/auth/change-password/', {
+            'current_password': 'pitwall123',
+            'new_password': 'UpdatedPassword2026!',
+        })
+        self.assertEqual(unauth.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        self.client.force_authenticate(user=self.user)
+
+        # Yanlış mevcut şifre 400
+        wrong_cur = self.client.post('/api/v1/auth/change-password/', {
+            'current_password': 'wrongpass',
+            'new_password': 'UpdatedPassword2026!',
+        })
+        self.assertEqual(wrong_cur.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Aynı şifre reddedilmeli 400
+        same_pw = self.client.post('/api/v1/auth/change-password/', {
+            'current_password': 'pitwall123',
+            'new_password': 'pitwall123',
+        })
+        self.assertEqual(same_pw.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Geçerli şifre değişimi 200
+        ok_change = self.client.post('/api/v1/auth/change-password/', {
+            'current_password': 'pitwall123',
+            'new_password': 'UpdatedPassword2026!',
+        })
+        self.assertEqual(ok_change.status_code, status.HTTP_200_OK)
+
+        login_res = self.client.post('/api/v1/auth/login/', {
+            'username': 'testuser',
+            'password': 'UpdatedPassword2026!',
+        })
+        self.assertEqual(login_res.status_code, status.HTTP_200_OK)
+
 
 
 

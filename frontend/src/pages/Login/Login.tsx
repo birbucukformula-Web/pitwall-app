@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 
 import {
+  CheckCircle2,
   Eye,
   EyeOff,
   FolderKanban,
@@ -10,8 +11,10 @@ import {
   Mail,
   SquareCheckBig,
   Users,
+  X,
 } from "lucide-react";
 
+import { authApi } from "../../api/auth";
 import formulaLogo from "../../assets/formula-logo.png";
 
 import "./Login.css";
@@ -34,6 +37,46 @@ export default function Login() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
+  const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetSuccessMessage, setResetSuccessMessage] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [isResetLoading, setIsResetLoading] = useState(false);
+
+  function openForgotModal() {
+    setResetEmail(email.includes("@") ? email.trim() : "");
+    setResetSuccessMessage("");
+    setResetError("");
+    setIsForgotModalOpen(true);
+  }
+
+  async function handleForgotSubmit(
+    event: React.FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+    const trimmed = resetEmail.trim();
+    if (!trimmed) {
+      setResetError("Lütfen e-posta adresinizi girin.");
+      return;
+    }
+
+    setResetError("");
+    setResetSuccessMessage("");
+    setIsResetLoading(true);
+    try {
+      const response = await authApi.requestPasswordReset(trimmed);
+      setResetSuccessMessage(response.detail);
+    } catch (err: unknown) {
+      setResetError(
+        err instanceof Error
+          ? err.message
+          : "Şifre sıfırlama e-postası gönderilemedi.",
+      );
+    } finally {
+      setIsResetLoading(false);
+    }
+  }
+
   async function handleSubmit(
     event: React.FormEvent<HTMLFormElement>,
   ) {
@@ -51,8 +94,12 @@ export default function Login() {
       
       const from = location.state?.from?.pathname || "/dashboard";
       navigate(from, { replace: true });
-    } catch (err: any) {
-      setError(err.message || "Giriş yapılamadı. Lütfen bilgilerinizi kontrol edin.");
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Giriş yapılamadı. Lütfen bilgilerinizi kontrol edin.",
+      );
     } finally {
       setIsLoading(false);
     }
@@ -161,7 +208,7 @@ export default function Login() {
             {/* EMAIL */}
 
             <label className="login-field">
-              <span>Kullanıcı Adı</span>
+              <span>E-posta veya Kullanıcı Adı</span>
 
               <div className="login-input">
                 <Mail size={19} />
@@ -172,7 +219,7 @@ export default function Login() {
                   onChange={(event) =>
                     setEmail(event.target.value)
                   }
-                  placeholder="Kullanıcı adınızı girin (örn: testuser)"
+                  placeholder="E-posta veya kullanıcı adınızı girin"
                 />
               </div>
             </label>
@@ -239,6 +286,7 @@ export default function Login() {
               <button
                 type="button"
                 className="forgot-password"
+                onClick={openForgotModal}
               >
                 Şifremi unuttum?
               </button>
@@ -274,6 +322,92 @@ export default function Login() {
           </div>
         </div>
       </section>
+
+      {isForgotModalOpen && (
+        <div
+          className="forgot-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="forgot-password-title"
+        >
+          <div className="forgot-modal-card">
+            <div className="forgot-modal-header">
+              <div>
+                <h3 id="forgot-password-title">Şifremi Unuttum</h3>
+                <p>
+                  Kayıtlı e-posta adresini yaz; sana tek kullanımlık şifre sıfırlama bağlantısı gönderelim.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="forgot-modal-close"
+                onClick={() => setIsForgotModalOpen(false)}
+                aria-label="Kapat"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {resetSuccessMessage ? (
+              <div className="reset-status-box">
+                <div className="forgot-feedback forgot-feedback--success reset-success-banner">
+                  <CheckCircle2 size={18} />
+                  <span>{resetSuccessMessage}</span>
+                </div>
+                <p className="forgot-spam-note">
+                  E-posta gelen kutunda görünmezse Spam / Gereksiz klasörünü kontrol etmeyi unutma.
+                </p>
+                <button
+                  type="button"
+                  className="login-submit reset-full-btn"
+                  onClick={() => setIsForgotModalOpen(false)}
+                >
+                  TAMAM
+                </button>
+              </div>
+            ) : (
+              <form className="login-form" onSubmit={handleForgotSubmit}>
+                <label className="login-field">
+                  <span>E-posta Adresi</span>
+                  <div className="login-input">
+                    <Mail size={19} />
+                    <input
+                      type="email"
+                      value={resetEmail}
+                      onChange={(event) => setResetEmail(event.target.value)}
+                      placeholder="ornek@pitwall.app"
+                      autoFocus
+                    />
+                  </div>
+                </label>
+
+                {resetError && (
+                  <div className="forgot-feedback forgot-feedback--error">
+                    {resetError}
+                  </div>
+                )}
+
+                <div className="forgot-modal-actions">
+                  <button
+                    type="button"
+                    className="forgot-cancel-btn"
+                    onClick={() => setIsForgotModalOpen(false)}
+                  >
+                    Vazgeç
+                  </button>
+                  <button
+                    type="submit"
+                    className="login-submit forgot-submit-btn"
+                    disabled={isResetLoading || !resetEmail.trim()}
+                  >
+                    {isResetLoading ? "GÖNDERİLİYOR..." : "SIFIRLAMA BAĞLANTISI GÖNDER"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }

@@ -72,4 +72,36 @@ export const authApi = {
       requireAuth: false,
     }) as Promise<{ access: string; refresh?: string }>;
   },
+
+  requestPasswordReset: (email: string) => {
+    return fetchApi("/auth/password-reset/", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+      requireAuth: false,
+    }) as Promise<{ detail: string }>;
+  },
+
+  validatePasswordReset: (uid: string, token: string) => {
+    return fetchApi("/auth/password-reset/validate/", {
+      method: "POST",
+      body: JSON.stringify({ uid, token }),
+      requireAuth: false,
+    }) as Promise<{ valid: boolean }>;
+  },
+
+  confirmPasswordReset: (data: { uid: string; token: string; new_password: string }) => {
+    return fetchApi("/auth/password-reset/confirm/", {
+      method: "POST",
+      body: JSON.stringify(data),
+      requireAuth: false,
+    }) as Promise<{ detail: string }>;
+  },
+
+  changePassword: (data: { current_password: string; new_password: string }) => {
+    return fetchApi("/auth/change-password/", {
+      method: "POST",
+      body: JSON.stringify(data),
+      requireAuth: true,
+    }) as Promise<{ detail: string }>;
+  },
 };

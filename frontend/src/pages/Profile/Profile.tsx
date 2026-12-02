@@ -1,11 +1,14 @@
 import { useRef, useState } from "react";
 import {
+  BriefcaseBusiness,
+  Eye,
+  EyeOff,
+  KeyRound,
   Mail,
   ShieldCheck,
   Trash2,
   Upload,
   UserRound,
-  BriefcaseBusiness,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
@@ -38,6 +41,16 @@ export default function Profile() {
     useState<string | null>(null);
   const fileInputRef =
     useRef<HTMLInputElement | null>(null);
+
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPwd, setShowCurrentPwd] = useState(false);
+  const [showNewPwd, setShowNewPwd] = useState(false);
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
   if (isLoading || !currentUser) {
     return (
@@ -102,6 +115,41 @@ export default function Profile() {
 
   function handleClearAvatar() {
     void runAvatarAction(() => clearAvatar(), "Avatar kaldırılamadı.");
+  }
+
+  async function handleChangePassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPasswordError(null);
+    setPasswordSuccess(null);
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setPasswordError("Lütfen tüm şifre alanlarını doldurun.");
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Yeni şifreler birbiriyle eşleşmiyor.");
+      return;
+    }
+
+    setIsSavingPassword(true);
+    try {
+      const response = await authApi.changePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      setPasswordSuccess(response.detail);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setShowPasswordForm(false);
+    } catch (err: unknown) {
+      setPasswordError(
+        err instanceof Error ? err.message : "Şifre değiştirilemedi.",
+      );
+    } finally {
+      setIsSavingPassword(false);
+    }
   }
 
   return (
@@ -314,6 +362,102 @@ export default function Profile() {
                 ))}
               </div>
             </div>
+          )}
+
+          <div className="profile-theme-section">
+            <div>
+              <span className="profile-section-kicker">GÜVENLİK</span>
+              <h3>Hesap şifresi</h3>
+              <p>
+                Hesabının güvenliği için mevcut şifreni doğrulayarak dilediğin zaman yeni şifre belirleyebilirsin.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="profile-theme-button profile-theme-button--outline"
+              onClick={() => {
+                setShowPasswordForm((prev) => !prev);
+                setPasswordError(null);
+              }}
+            >
+              <KeyRound size={14} />
+              {showPasswordForm ? "Vazgeç" : "Şifre değiştir"}
+            </button>
+          </div>
+
+          {passwordSuccess && (
+            <div className="profile-password-feedback profile-password-feedback--success">
+              {passwordSuccess}
+            </div>
+          )}
+
+          {passwordError && (
+            <div className="profile-avatar-error">{passwordError}</div>
+          )}
+
+          {showPasswordForm && (
+            <form className="profile-password-form" onSubmit={handleChangePassword}>
+              <label className="profile-password-field">
+                <span>Mevcut Şifre</span>
+                <div className="profile-password-input-wrap">
+                  <input
+                    type={showCurrentPwd ? "text" : "password"}
+                    value={currentPassword}
+                    onChange={(event) => setCurrentPassword(event.target.value)}
+                    placeholder="Mevcut şifreni gir"
+                  />
+                  <button
+                    type="button"
+                    className="profile-password-toggle"
+                    onClick={() => setShowCurrentPwd((prev) => !prev)}
+                  >
+                    {showCurrentPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+
+              <label className="profile-password-field">
+                <span>Yeni Şifre</span>
+                <div className="profile-password-input-wrap">
+                  <input
+                    type={showNewPwd ? "text" : "password"}
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                    placeholder="En az 8 karakterli yeni şifre"
+                  />
+                  <button
+                    type="button"
+                    className="profile-password-toggle"
+                    onClick={() => setShowNewPwd((prev) => !prev)}
+                  >
+                    {showNewPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+
+              <label className="profile-password-field">
+                <span>Yeni Şifre (Tekrar)</span>
+                <div className="profile-password-input-wrap">
+                  <input
+                    type={showNewPwd ? "text" : "password"}
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    placeholder="Yeni şifreyi tekrar gir"
+                  />
+                </div>
+              </label>
+
+              <div className="profile-password-actions">
+                <button
+                  type="submit"
+                  className="profile-theme-button profile-theme-button--active"
+                  disabled={isSavingPassword}
+                >
+                  {isSavingPassword ? "Güncelleniyor..." : "Şifreyi güncelle"}
+                </button>
+              </div>
+            </form>
           )}
         </div>
       </div>

@@ -19,6 +19,7 @@ import "./App.css";
 
 import Login from "./pages/Login/Login";
 import Register from "./pages/Register/Register";
+import ResetPassword from "./pages/ResetPassword/ResetPassword";
 
 const Dashboard = lazy(() => import("./pages/Dashboard/Dashboard"));
 const Calendar = lazy(() => import("./pages/Calendar/Calendar"));
@@ -196,6 +197,11 @@ function App() {
               <Register />
             )
           }
+        />
+
+        <Route
+          path="/reset-password"
+          element={<ResetPassword />}
         />
 
         <Route

@@ -2,8 +2,16 @@ from rest_framework import generics, permissions, exceptions, views, status
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 from django.contrib.auth import get_user_model
+from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
 from django.db.models import Q
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
+from .emails import (
+    is_email_delivery_configured,
+    resolve_frontend_base_url,
+    send_password_reset_email,
+)
 from .models import Notification
 from .serializers import (
     CustomTokenObtainPairSerializer,
@@ -12,6 +20,10 @@ from .serializers import (
     UserRegistrationSerializer,
     MemberAdminUpdateSerializer,
     CaptainTransferSerializer,
+    PasswordResetRequestSerializer,
+    PasswordResetValidateSerializer,
+    PasswordResetConfirmSerializer,
+    ChangePasswordSerializer,
     NotificationSerializer,
 )
 from .permissions import IsAuthenticatedOrgMember, IsCaptain, filter_accessible_notifications
@@ -171,6 +183,95 @@ class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     permission_classes = [permissions.AllowAny]
     serializer_class = UserRegistrationSerializer
+
+
+class PasswordResetRequestView(views.APIView):
+    """
+    E-posta adresi ile tek kullanımlık şifre sıfırlama bağlantısı gönderir.
+    POST /api/v1/auth/password-reset/
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        if not is_email_delivery_configured():
+            return Response(
+                {"detail": "E-posta gönderim servisi henüz yapılandırılmamış. Lütfen takım yöneticinizle iletişime geçin."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        email = serializer.validated_data['email']
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
+        if user:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            frontend_url = resolve_frontend_base_url(request)
+            reset_url = f"{frontend_url}/reset-password?uid={uid}&token={token}"
+            try:
+                send_password_reset_email(user, reset_url)
+            except Exception as exc:
+                import logging
+                logging.getLogger(__name__).exception("Password reset email failed: %s", exc)
+                return Response(
+                    {"detail": "E-posta gönderilirken bir sorun oluştu. Lütfen daha sonra tekrar deneyin."},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+
+        return Response(
+            {"detail": "Eğer bu e-posta adresine kayıtlı aktif bir hesabınız varsa şifre sıfırlama bağlantısı gönderildi."},
+            status=status.HTTP_200_OK,
+        )
+
+
+class PasswordResetValidateView(views.APIView):
+    """
+    Sıfırlama bağlantısındaki uid/token ikilisinin geçerli olup olmadığını kontrol eder.
+    POST /api/v1/auth/password-reset/validate/
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetValidateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response({"valid": True}, status=status.HTTP_200_OK)
+
+
+class PasswordResetConfirmView(views.APIView):
+    """
+    Geçerli uid/token ile kullanıcının yeni şifresini kaydeder.
+    POST /api/v1/auth/password-reset/confirm/
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        user = serializer.validated_data['user']
+        user.set_password(serializer.validated_data['new_password'])
+        user.save(update_fields=['password'])
+        return Response(
+            {"detail": "Şifreniz başarıyla güncellendi. Yeni şifrenizle giriş yapabilirsiniz."},
+            status=status.HTTP_200_OK,
+        )
+
+
+class ChangePasswordView(views.APIView):
+    """
+    Oturum açmış kullanıcının mevcut şifresini doğrulayarak şifresini değiştirmesini sağlar.
+    POST /api/v1/auth/change-password/
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+
+        request.user.set_password(serializer.validated_data['new_password'])
+        request.user.save(update_fields=['password'])
+        return Response({"detail": "Şifreniz başarıyla değiştirildi."}, status=status.HTTP_200_OK)
 
 
 # ==========================================
