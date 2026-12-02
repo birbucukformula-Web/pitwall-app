@@ -2,6 +2,7 @@ from rest_framework import generics, permissions, exceptions, views, status
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Q
 from .models import Notification
 from .serializers import (
@@ -10,6 +11,7 @@ from .serializers import (
     UserMeUpdateSerializer,
     UserRegistrationSerializer,
     MemberAdminUpdateSerializer,
+    CaptainTransferSerializer,
     NotificationSerializer,
 )
 from .permissions import IsAuthenticatedOrgMember, IsCaptain, filter_accessible_notifications
@@ -62,6 +64,21 @@ class MemberListView(generics.ListAPIView):
         # Varsayılan: sadece onaylı/aktif üyeler
         return qs.filter(is_active=True).order_by('first_name', 'username')
 
+def _ensure_other_active_captain_exists(organization, exclude_user_id):
+    """Organizasyonda en az bir aktif kaptan kalmasını garanti eder."""
+    if not organization:
+        return
+    has_other = User.objects.filter(
+        organization=organization,
+        role=User.Role.CAPTAIN,
+        is_active=True
+    ).exclude(pk=exclude_user_id).exists()
+    if not has_other:
+        raise exceptions.ValidationError(
+            "Organizasyonda en az bir aktif kaptan kalmalıdır. Önce başka bir üyeye kaptan yetkisi verin veya kaptanlığı devredin."
+        )
+
+
 # /members/<id>/ endpoint'i (Captain rol, birim güncelleyebilir veya üyeyi pasife alabilir)
 class MemberDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = User.objects.all()
@@ -79,8 +96,23 @@ class MemberDetailView(generics.RetrieveUpdateDestroyAPIView):
             return User.objects.filter(organization=user.organization)
         return User.objects.none()
 
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return Response(UserSerializer(serializer.instance).data)
+
     def perform_update(self, serializer):
         user = serializer.instance
+        new_role = serializer.validated_data.get('role', user.role)
+        new_is_active = serializer.validated_data.get('is_active', user.is_active)
+
+        if user.role == User.Role.CAPTAIN and user.is_active:
+            if new_role != User.Role.CAPTAIN or not new_is_active:
+                _ensure_other_active_captain_exists(self.request.user.organization, user.pk)
+
         if not user.organization:
             serializer.save(organization=self.request.user.organization)
         else:
@@ -89,11 +121,51 @@ class MemberDetailView(generics.RetrieveUpdateDestroyAPIView):
     def perform_destroy(self, instance):
         if instance.id == self.request.user.id:
             raise exceptions.ValidationError("Kaptan kendi hesabını pasife alamaz.")
+        if instance.role == User.Role.CAPTAIN and instance.is_active:
+            _ensure_other_active_captain_exists(self.request.user.organization, instance.pk)
         if instance.organization is None and not instance.is_active:
             instance.delete()
         else:
             instance.is_active = False
             instance.save()
+
+
+class CaptainTransferView(views.APIView):
+    """
+    Mevcut kaptanın kaptanlık yetkisini aynı organizasyondaki aktif bir üyeye devretmesini sağlar.
+    POST /api/v1/members/transfer-captain/
+    """
+    permission_classes = [IsAuthenticatedOrgMember, IsCaptain]
+
+    def post(self, request):
+        serializer = CaptainTransferSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        new_captain_id = serializer.validated_data['new_captain_id']
+        demote_role = serializer.validated_data['demote_role']
+
+        if new_captain_id == request.user.pk:
+            raise exceptions.ValidationError("Kaptanlığı kendinize devredemezsiniz.")
+
+        new_captain = User.objects.filter(
+            pk=new_captain_id,
+            organization=request.user.organization,
+            is_active=True
+        ).first()
+        if not new_captain:
+            raise exceptions.ValidationError("Seçilen kullanıcı organizasyonunuzda aktif bir üye değil.")
+
+        with transaction.atomic():
+            new_captain.role = User.Role.CAPTAIN
+            new_captain.save(update_fields=['role'])
+            request.user.role = demote_role
+            request.user.save(update_fields=['role'])
+
+        return Response({
+            "status": "success",
+            "previous_captain": UserSerializer(request.user).data,
+            "new_captain": UserSerializer(new_captain).data,
+        }, status=status.HTTP_200_OK)
 
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()

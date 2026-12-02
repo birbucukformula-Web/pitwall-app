@@ -6,6 +6,7 @@ import {
 
 import { useAuth } from "../../../contexts/AuthContext";
 import { getPermissions } from "../../../utils/permissions";
+import { getRoleLabel, isManagerRole } from "../../../utils/roleLabels";
 
 interface Props {
   project: any;
@@ -21,15 +22,11 @@ export default function ProjectSettingsTab({
     permissions.canManageMembers;
 
   const admins = project.members.filter(
-    (m: any) =>
-      m.teamRole === "lead" ||
-      m.teamRole === "captain"
+    (m: any) => isManagerRole(m.teamRole)
   );
 
   const members = project.members.filter(
-    (m: any) =>
-      m.teamRole !== "lead" &&
-      m.teamRole !== "captain"
+    (m: any) => !isManagerRole(m.teamRole)
   );
 
   return (
@@ -104,9 +101,7 @@ export default function ProjectSettingsTab({
                   </strong>
 
                   <span>
-                    {member.teamRole === "captain"
-                      ? "Kaptan"
-                      : "Departman Lideri"}
+                    {getRoleLabel(member.teamRole)}
                   </span>
                 </div>
 

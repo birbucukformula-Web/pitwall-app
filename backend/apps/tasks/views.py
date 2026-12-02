@@ -12,6 +12,7 @@ from apps.accounts.permissions import (
     get_visible_unit_ids,
     get_write_unit_ids,
     user_can_access_task_unit,
+    user_can_comment_task,
     user_can_write_task,
 )
 
@@ -36,21 +37,28 @@ class TaskViewSet(viewsets.ModelViewSet):
         if unit_param:
             queryset = queryset.filter(unit_id=unit_param)
 
-        # Birim görünürlük filtresi (Faz 2):
-        # Diğer departmanların panosunu salt okunur görüntüleme (?unit=...) ve salt okunur GET detay/aktivite/altgörev istekleri hariç tutulur.
+        # Birim görünürlük filtresi (Faz 2+):
+        # Diğer departmanların panosunu salt okunur görüntüleme (?unit=...),
+        # salt okunur GET detay/aktivite/altgörev istekleri ve
+        # departman kaptanlarının çapraz yorum (POST /activities/) istekleri hariç tutulur.
         is_readonly_board_query = (self.action == 'list' and bool(unit_param))
         is_readonly_detail_get = (
             self.action in ['retrieve', 'activities', 'subtasks']
             and self.request.method == 'GET'
         )
+        is_cross_unit_comment_post = (
+            self.action == 'activities'
+            and self.request.method == 'POST'
+            and user.role == 'department_lead'
+        )
         visible_ids = get_visible_unit_ids(user)
         if visible_ids is not None:
-            if not is_readonly_board_query and not is_readonly_detail_get:
-                # captain değil → sadece kendi yolundaki birimler
+            if not is_readonly_board_query and not is_readonly_detail_get and not is_cross_unit_comment_post:
+                # captain değil → sadece kendi erişim birimleri
                 # unit=None olan görevler görünmez (captain'a özel genel görevler)
                 queryset = queryset.filter(unit_id__in=visible_ids)
             else:
-                # Salt okunur sorguda da birimsiz (captain-özel) görevler görünmez
+                # Salt okunur / çapraz yorum sorgularında da birimsiz (captain-özel) görevler görünmez
                 queryset = queryset.filter(unit__isnull=False)
 
         project_param = self.request.query_params.get('project')
@@ -150,7 +158,7 @@ class TaskViewSet(viewsets.ModelViewSet):
         task = self.get_object()
         
         if request.method == 'POST':
-            if not user_can_access_task_unit(request.user, task):
+            if not user_can_comment_task(request.user, task):
                 self.permission_denied(
                     request,
                     message="Erişim sahibi olmadığınız bir birimin görevine yorum yapamazsınız."

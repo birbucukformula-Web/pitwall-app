@@ -1,4 +1,5 @@
 import { fetchApi } from "./apiClient";
+import type { UserResponse } from "./auth";
 import type { Project, Unit } from "../types/task";
 
 export interface Member {
@@ -54,8 +55,8 @@ export const metadataApi = {
   },
 
   // Birimler
-  getUnits: async (scope?: "all"): Promise<Unit[]> => {
-    const url = scope === "all" ? "/units/?scope=all" : "/units/";
+  getUnits: async (scope?: "all" | "write"): Promise<Unit[]> => {
+    const url = scope ? `/units/?scope=${scope}` : "/units/";
     return fetchApi(url);
   },
   createUnit: async (data: CreateUnitPayload): Promise<Unit> => {
@@ -84,9 +85,18 @@ export const metadataApi = {
   updateMember: async (
     id: number,
     data: { role?: string; unit_id?: number | null; is_active?: boolean; first_name?: string; last_name?: string }
-  ): Promise<Member> => {
+  ): Promise<UserResponse> => {
     return fetchApi(`/members/${id}/`, {
       method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+  transferCaptain: async (data: {
+    new_captain_id: number;
+    demote_role?: "department_lead" | "lead" | "member";
+  }): Promise<{ status: string; previous_captain: UserResponse; new_captain: UserResponse }> => {
+    return fetchApi("/members/transfer-captain/", {
+      method: "POST",
       body: JSON.stringify(data),
     });
   },

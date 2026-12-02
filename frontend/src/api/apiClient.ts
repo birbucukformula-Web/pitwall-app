@@ -45,6 +45,34 @@ async function requestNewAccessToken(): Promise<string | null> {
   }
 }
 
+function extractApiErrorMessage(errorData: unknown): string {
+  if (typeof errorData === "string" && errorData.trim()) {
+    return errorData;
+  }
+  if (Array.isArray(errorData) && errorData.length > 0) {
+    return extractApiErrorMessage(errorData[0]);
+  }
+  if (errorData && typeof errorData === "object") {
+    const record = errorData as Record<string, unknown>;
+    if (typeof record.detail === "string" && record.detail.trim()) {
+      return record.detail;
+    }
+    if (typeof record.error === "string" && record.error.trim()) {
+      return record.error;
+    }
+    if (record.non_field_errors) {
+      return extractApiErrorMessage(record.non_field_errors);
+    }
+    for (const value of Object.values(record)) {
+      const msg = extractApiErrorMessage(value);
+      if (msg && msg !== "API isteği başarısız oldu.") {
+        return msg;
+      }
+    }
+  }
+  return "API isteği başarısız oldu.";
+}
+
 export async function fetchApi(endpoint: string, options: FetchOptions = {}) {
   const { requireAuth = true, headers, ...customConfig } = options;
 
@@ -95,7 +123,7 @@ export async function fetchApi(endpoint: string, options: FetchOptions = {}) {
   if (!response.ok) {
     const errorData = await response.json().catch(() => null);
 
-    const error = new Error(errorData?.detail || errorData?.error || "API isteği başarısız oldu.");
+    const error = new Error(extractApiErrorMessage(errorData));
     (error as any).status = response.status;
     throw error;
   }

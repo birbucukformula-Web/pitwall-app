@@ -9,11 +9,13 @@ import { getPermissions } from "../../utils/permissions";
 import {
   ChevronDown,
   ArrowRight,
+  Building2,
   Eye,
   Layers3,
   FolderOpen,
   CheckSquare,
   Lock,
+  MessageCircle,
   Users,
 } from "lucide-react";
 
@@ -63,12 +65,14 @@ function UnitTreeNode({
   level,
   onNavigate,
   canEditNode,
+  canCommentNode,
   showAccessBadge = false,
 }: {
   node: UnitNode;
   level: number;
   onNavigate: (id: number) => void;
   canEditNode: (id: number) => boolean;
+  canCommentNode?: (id: number) => boolean;
   showAccessBadge?: boolean;
 }) {
   const [isExpanded, setIsExpanded] = useState(
@@ -77,6 +81,7 @@ function UnitTreeNode({
 
   const hasChildren = node.children.length > 0;
   const isEditable = canEditNode(node.id);
+  const canComment = canCommentNode ? canCommentNode(node.id) : isEditable;
 
   const toggleExpanded = () => {
     if (hasChildren) {
@@ -140,7 +145,13 @@ function UnitTreeNode({
           <div className="tree-node-info">
             <div className="tree-node-title-row">
               <h4>{node.name}</h4>
-              {showAccessBadge && !isEditable && (
+              {showAccessBadge && !isEditable && canComment && (
+                <span className="tree-access-pill commentable">
+                  <MessageCircle size={11} />
+                  Yorum Yetkili
+                </span>
+              )}
+              {showAccessBadge && !isEditable && !canComment && (
                 <span className="tree-access-pill readonly">
                   <Lock size={11} />
                   Salt Okunur
@@ -197,6 +208,7 @@ function UnitTreeNode({
               level={level + 1}
               onNavigate={onNavigate}
               canEditNode={canEditNode}
+              canCommentNode={canCommentNode}
               showAccessBadge={showAccessBadge}
             />
           ))}
@@ -239,9 +251,17 @@ export default function Projects() {
     }));
   }, [apiUnits]);
 
+  const canWorkInUnit = useMemo(
+    () => (unitId: number) =>
+      permissions.role === "member"
+        ? permissions.canAccessUnit(unitId)
+        : permissions.canWriteUnit(unitId),
+    [permissions]
+  );
+
   const myUnits = useMemo(
-    () => allUnits.filter((unit) => permissions.canAccessUnit(unit.id)),
-    [allUnits, permissions]
+    () => allUnits.filter((unit) => canWorkInUnit(unit.id)),
+    [allUnits, canWorkInUnit]
   );
 
   const myRootNodes = useMemo(() => buildTree(myUnits), [myUnits]);
@@ -267,9 +287,22 @@ export default function Projects() {
                 </p>
               </div>
 
-              <span className="projects-team-count">
-                {myUnits.length} Birim
-              </span>
+              <div className="projects-header-actions">
+                {currentUser?.role === "captain" && (
+                  <button
+                    type="button"
+                    className="projects-manage-btn"
+                    onClick={() => navigate("/settings?tab=units")}
+                  >
+                    <Building2 size={15} />
+                    Birimleri Yönet / Ekle
+                  </button>
+                )}
+
+                <span className="projects-team-count">
+                  {myUnits.length} Birim
+                </span>
+              </div>
             </div>
 
             <div className="tree-view-container">
@@ -292,7 +325,8 @@ export default function Projects() {
                   node={node}
                   level={0}
                   onNavigate={handleUnitClick}
-                  canEditNode={(id) => permissions.canAccessUnit(id)}
+                  canEditNode={canWorkInUnit}
+                  canCommentNode={(id) => permissions.canCommentUnit(id)}
                 />
               ))}
             </div>
@@ -334,7 +368,8 @@ export default function Projects() {
                   node={node}
                   level={0}
                   onNavigate={handleUnitClick}
-                  canEditNode={(id) => permissions.canAccessUnit(id)}
+                  canEditNode={canWorkInUnit}
+                  canCommentNode={(id) => permissions.canCommentUnit(id)}
                   showAccessBadge
                 />
               ))}

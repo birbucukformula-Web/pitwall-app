@@ -150,6 +150,16 @@
 
 }
 
+.project-readonly-badge.commentable {
+
+  color: #2563eb;
+
+  background: rgba(59, 130, 246, 0.12);
+
+  border-color: rgba(59, 130, 246, 0.3);
+
+}
+
 /* TABS NAVIGATION */
 
 .project-tabs-navigation {

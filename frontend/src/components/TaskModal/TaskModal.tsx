@@ -56,8 +56,8 @@ export default function TaskModal({
   });
 
   const { data: units = [] } = useQuery({
-    queryKey: ["units"],
-    queryFn: () => metadataApi.getUnits(),
+    queryKey: ["units", "write"],
+    queryFn: () => metadataApi.getUnits("write"),
   });
 
   const { data: members = [] } = useQuery({

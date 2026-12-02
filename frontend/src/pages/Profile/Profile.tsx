@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { authApi } from "../../api/auth";
 import { useAvatar } from "../../contexts/AvatarContext";
 import { AVATARS, compressAvatarImage } from "../../utils/avatar";
+import { getRoleLabel } from "../../utils/roleLabels";
 
 import "./Profile.css";
 
@@ -68,11 +69,7 @@ export default function Profile() {
 
     teamRole:
       (currentUser.unit_name ? `${currentUser.unit_name} - ` : "") +
-      (currentUser.role === "captain"
-        ? "Kaptan"
-        : currentUser.role === "lead"
-          ? "Lider"
-          : "Üye"),
+      getRoleLabel(currentUser.role),
 
     email: currentUser.email,
   };

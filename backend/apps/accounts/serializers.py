@@ -55,18 +55,28 @@ class UserSerializer(serializers.ModelSerializer):
     unit_id = serializers.IntegerField(source='unit.id', read_only=True)
     unit_name = serializers.CharField(source='unit.name', read_only=True)
     accessible_unit_ids = serializers.SerializerMethodField()
+    writable_unit_ids = serializers.SerializerMethodField()
+    can_comment_all_units = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = (
             'id', 'username', 'email', 'first_name', 'last_name',
             'role', 'is_active', 'date_joined', 'organization',
-            'unit_id', 'unit_name', 'avatar', 'accessible_unit_ids'
+            'unit_id', 'unit_name', 'avatar',
+            'accessible_unit_ids', 'writable_unit_ids', 'can_comment_all_units',
         )
 
     def get_accessible_unit_ids(self, obj):
         from apps.accounts.permissions import get_visible_unit_ids
         return get_visible_unit_ids(obj)
+
+    def get_writable_unit_ids(self, obj):
+        from apps.accounts.permissions import get_write_unit_ids
+        return get_write_unit_ids(obj)
+
+    def get_can_comment_all_units(self, obj):
+        return obj.role in (User.Role.CAPTAIN, User.Role.DEPARTMENT_LEAD)
 
 
 class UserMeUpdateSerializer(serializers.ModelSerializer):
@@ -101,6 +111,21 @@ class MemberAdminUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ('id', 'role', 'unit_id', 'is_active', 'first_name', 'last_name')
+
+    def validate_unit_id(self, value):
+        request = self.context.get('request')
+        if value and request and getattr(request.user, 'organization_id', None):
+            if value.organization_id != request.user.organization_id:
+                raise serializers.ValidationError("Seçilen birim kendi organizasyonunuza ait olmalıdır.")
+        return value
+
+
+class CaptainTransferSerializer(serializers.Serializer):
+    new_captain_id = serializers.IntegerField()
+    demote_role = serializers.ChoiceField(
+        choices=(User.Role.DEPARTMENT_LEAD, User.Role.LEAD, User.Role.MEMBER),
+        default=User.Role.LEAD
+    )
 
 class UserRegistrationSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True)

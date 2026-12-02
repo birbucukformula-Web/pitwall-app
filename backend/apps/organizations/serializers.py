@@ -41,6 +41,10 @@ class UnitSerializer(serializers.ModelSerializer):
         read_only_fields = ['organization']
 
     def validate_parent(self, value):
+        request = self.context.get('request')
+        if value and request and getattr(request.user, 'organization_id', None):
+            if value.organization_id != request.user.organization_id:
+                raise serializers.ValidationError("Üst birim aynı organizasyona ait olmalıdır.")
         if value and self.instance:
             if value.id == self.instance.id:
                 raise serializers.ValidationError("Bir birim kendi kendisinin üst birimi olamaz.")

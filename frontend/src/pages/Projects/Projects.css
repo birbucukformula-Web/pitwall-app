@@ -44,6 +44,33 @@
   line-height: 1.55;
 }
 
+.projects-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.projects-manage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  background: var(--accent);
+  color: #ffffff;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.projects-manage-btn:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
 .projects-team-count {
   flex-shrink: 0;
 
@@ -861,6 +888,12 @@
   background: rgba(34, 197, 94, 0.14);
   color: #15803d;
   border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.tree-access-pill.commentable {
+  background: rgba(59, 130, 246, 0.12);
+  color: #2563eb;
+  border: 1px solid rgba(59, 130, 246, 0.3);
 }
 
 .tree-access-pill.readonly {

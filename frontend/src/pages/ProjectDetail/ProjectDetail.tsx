@@ -11,6 +11,7 @@ import {
   CalendarDays,
   ChartNoAxesGantt,
   Lock,
+  MessageCircle,
   Settings,
 } from "lucide-react";
 
@@ -62,7 +63,12 @@ export default function ProjectDetail() {
   });
 
   const permissions = getPermissions(currentUser ?? null);
-  const isReadOnlyDepartment = !permissions.canAccessUnit(unitId);
+  const isEditableDepartment =
+    permissions.role === "member"
+      ? permissions.canAccessUnit(unitId)
+      : permissions.canWriteUnit(unitId);
+  const isReadOnlyDepartment = !isEditableDepartment;
+  const canCommentDepartment = permissions.canCommentUnit(unitId);
 
   const {
     data: apiUnits = [],
@@ -154,9 +160,19 @@ export default function ProjectDetail() {
                   BİRİM / DEPARTMAN
                 </span>
                 {isReadOnlyDepartment && (
-                  <span className="project-readonly-badge">
-                    <Lock size={11} />
-                    Salt Okunur Görünüm
+                  <span
+                    className={`project-readonly-badge ${
+                      canCommentDepartment ? "commentable" : ""
+                    }`}
+                  >
+                    {canCommentDepartment ? (
+                      <MessageCircle size={11} />
+                    ) : (
+                      <Lock size={11} />
+                    )}
+                    {canCommentDepartment
+                      ? "Salt Okunur · Yorum Yetkili"
+                      : "Salt Okunur Görünüm"}
                   </span>
                 )}
               </div>

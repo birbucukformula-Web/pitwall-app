@@ -404,6 +404,74 @@ class AccountTests(TestCase):
         self.assertEqual(res_clear.status_code, status.HTTP_200_OK)
         self.assertEqual(res_clear.data['avatar'], '')
 
+    def test_captain_transfer_and_last_captain_protection(self):
+        from apps.organizations.models import Unit
+
+        captain = User.objects.create_user(
+            username="cap_old",
+            email="cap_old@pitwall.app",
+            password="pitwall123",
+            role="captain",
+            organization=self.org
+        )
+        other_org = Organization.objects.create(name="Diğer Takım", slug="diger-takim")
+        foreign_unit = Unit.objects.create(name="Dış Birim", organization=other_org)
+        foreign_user = User.objects.create_user(
+            username="foreign_cap",
+            email="foreign@pitwall.app",
+            password="pitwall123",
+            role="member",
+            organization=other_org
+        )
+
+        # 1. Tek aktif kaptan kendini düşüremez (400)
+        self.client.force_authenticate(user=captain)
+        self_demote = self.client.patch(f'/api/v1/members/{captain.id}/', {'role': 'lead'})
+        self.assertEqual(self_demote.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Başka organizasyondan birim ataması reddedilmeli (400)
+        bad_unit = self.client.patch(f'/api/v1/members/{self.user.id}/', {'unit_id': foreign_unit.id})
+        self.assertEqual(bad_unit.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Kaptan kendi organizasyon dışındaki kullanıcıya yetki devredemez (400)
+        bad_transfer = self.client.post('/api/v1/members/transfer-captain/', {
+            'new_captain_id': foreign_user.id,
+            'demote_role': 'lead',
+        })
+        self.assertEqual(bad_transfer.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4. Normal üye devir endpointini çağıramaz (403)
+        self.client.force_authenticate(user=self.user)
+        forbidden_transfer = self.client.post('/api/v1/members/transfer-captain/', {
+            'new_captain_id': self.user.id,
+        })
+        self.assertEqual(forbidden_transfer.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 5. Geçerli kaptanlık devri (cap_old -> self.user)
+        self.client.force_authenticate(user=captain)
+        ok_transfer = self.client.post('/api/v1/members/transfer-captain/', {
+            'new_captain_id': self.user.id,
+            'demote_role': 'lead',
+        })
+        self.assertEqual(ok_transfer.status_code, status.HTTP_200_OK)
+        captain.refresh_from_db()
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.role, 'captain')
+        self.assertEqual(captain.role, 'lead')
+
+        # 6. Eski kaptan artık yeni birimde yönetici değişikliği yapamaz (403), yeni kaptan yapabilir (200)
+        old_attempt = self.client.patch(f'/api/v1/members/{self.user.id}/', {'role': 'member'})
+        self.assertEqual(old_attempt.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.user)
+        promote_co_captain = self.client.patch(f'/api/v1/members/{captain.id}/', {'role': 'captain'})
+        self.assertEqual(promote_co_captain.status_code, status.HTTP_200_OK)
+        # Artık 2 aktif kaptan olduğu için biri kendi rolünü düşürebilir
+        step_down = self.client.patch(f'/api/v1/members/{self.user.id}/', {'role': 'member'})
+        self.assertEqual(step_down.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.role, 'member')
+
 
 
 

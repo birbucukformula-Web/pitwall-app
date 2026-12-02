@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { authApi } from "../../api/auth";
+import { useAuth } from "../../contexts/AuthContext";
 import {
+  ArrowRightLeft,
   Bell,
   Moon,
   Sun,
   UserRound,
   Users,
   Shield,
+  Crown,
   UserCheck,
   UserX,
   Plus,
@@ -24,6 +28,7 @@ import { metadataApi } from "../../api/metadata";
 import type { Member, CreateUnitPayload } from "../../api/metadata";
 import type { Unit, Project } from "../../types/task";
 import AvatarContent from "../../components/AvatarContent/AvatarContent";
+import { getRoleLabel } from "../../utils/roleLabels";
 import "./Settings.css";
 
 type Theme = "light" | "dark";
@@ -42,6 +47,8 @@ const PRESET_COLORS = [
 
 export default function Settings() {
   const queryClient = useQueryClient();
+  const { updateUser } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const { data: currentUser } = useQuery({
     queryKey: ["me"],
@@ -82,8 +89,27 @@ export default function Settings() {
   const [announcementNotifications, setAnnouncementNotifications] = useState(true);
   const [deadlineNotifications, setDeadlineNotifications] = useState(true);
 
-  // Kaptan Yönetim Sekmesi
-  const [adminTab, setAdminTab] = useState<AdminTab>("members");
+  // Kaptan Yönetim Sekmesi (URL ?tab= ile senkron)
+  const tabParam = searchParams.get("tab");
+  const adminTab: AdminTab =
+    tabParam === "pending" || tabParam === "units" || tabParam === "projects"
+      ? tabParam
+      : "members";
+
+  const setAdminTab = (nextTab: AdminTab) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === "members") {
+      next.delete("tab");
+    } else {
+      next.set("tab", nextTab);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  // Kaptanlık Devri Modal State'leri
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [transferTargetId, setTransferTargetId] = useState<string>("");
+  const [transferDemoteRole, setTransferDemoteRole] = useState<"department_lead" | "lead" | "member">("department_lead");
 
   // Modallar ve Form State'leri
   const [isUnitModalOpen, setIsUnitModalOpen] = useState(false);
@@ -138,14 +164,41 @@ export default function Settings() {
   // MUTASYONLAR
   const updateMemberMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: any }) => metadataApi.updateMember(id, data),
-    onSuccess: () => {
+    onSuccess: (updatedUser) => {
       queryClient.invalidateQueries({ queryKey: ["members"] });
       queryClient.invalidateQueries({ queryKey: ["pendingMembers"] });
       queryClient.invalidateQueries({ queryKey: ["me"] });
+      queryClient.invalidateQueries({ queryKey: ["units"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      if (updatedUser && updatedUser.id === currentUser?.id) {
+        updateUser(updatedUser);
+        queryClient.setQueryData(["me"], updatedUser);
+      }
       setSuccessMessage("Üye bilgileri başarıyla güncellendi.");
     },
     onError: (err: any) => {
       setErrorMessage(err.message || "Üye güncellenirken bir hata oluştu.");
+    },
+  });
+
+  const transferCaptainMutation = useMutation({
+    mutationFn: (payload: { new_captain_id: number; demote_role: "department_lead" | "lead" | "member" }) =>
+      metadataApi.transferCaptain(payload),
+    onSuccess: (data) => {
+      updateUser(data.previous_captain);
+      queryClient.setQueryData(["me"], data.previous_captain);
+      queryClient.invalidateQueries({ queryKey: ["members"] });
+      queryClient.invalidateQueries({ queryKey: ["pendingMembers"] });
+      queryClient.invalidateQueries({ queryKey: ["units"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      setIsTransferModalOpen(false);
+      setTransferTargetId("");
+      setTransferDemoteRole("department_lead");
+      setAdminTab("members");
+      setSuccessMessage("Kaptanlık yetkisi başarıyla devredildi.");
+    },
+    onError: (err: Error) => {
+      setErrorMessage(err.message || "Kaptanlık devredilirken bir hata oluştu.");
     },
   });
 
@@ -154,6 +207,7 @@ export default function Settings() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["members"] });
       queryClient.invalidateQueries({ queryKey: ["pendingMembers"] });
+      queryClient.invalidateQueries({ queryKey: ["units"] });
       setSuccessMessage("Üye başarıyla pasife alındı.");
     },
     onError: (err: any) => {
@@ -161,13 +215,24 @@ export default function Settings() {
     },
   });
 
+  const refreshUnitCaches = () => {
+    queryClient.invalidateQueries({ queryKey: ["units"] });
+    queryClient.invalidateQueries({ queryKey: ["members"] });
+    queryClient.invalidateQueries({ queryKey: ["me"] });
+    authApi
+      .getMe()
+      .then((me) => updateUser(me))
+      .catch(() => {});
+  };
+
   const createUnitMutation = useMutation({
     mutationFn: (data: any) => metadataApi.createUnit(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["units"] });
+      refreshUnitCaches();
       setIsUnitModalOpen(false);
       setUnitName("");
       setUnitCode("");
+      setUnitColor(PRESET_COLORS[0]);
       setUnitParent("");
       setSuccessMessage("Yeni birim başarıyla oluşturuldu.");
     },
@@ -179,7 +244,7 @@ export default function Settings() {
   const deleteUnitMutation = useMutation({
     mutationFn: (id: number) => metadataApi.deleteUnit(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["units"] });
+      refreshUnitCaches();
       setSuccessMessage("Birim başarıyla silindi.");
     },
     onError: (err: any) => {
@@ -191,7 +256,7 @@ export default function Settings() {
     mutationFn: ({ id, data }: { id: number; data: Partial<CreateUnitPayload> }) =>
       metadataApi.updateUnit(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["units"] });
+      refreshUnitCaches();
       setIsEditUnitModalOpen(false);
       setEditingUnit(null);
       setSuccessMessage("Birim başarıyla güncellendi.");
@@ -324,6 +389,25 @@ export default function Settings() {
         unit_id: selection.unit_id,
         role: selection.role,
       },
+    });
+  };
+
+  const activeCaptains = members.filter((m) => m.role === "captain" && m.is_active !== false);
+  const captainCandidates = members.filter((m) => m.id !== currentUser?.id && m.is_active !== false);
+
+  const handleOpenTransferModal = () => {
+    const defaultCandidate = captainCandidates.find((m) => m.role !== "captain") || captainCandidates[0];
+    setTransferTargetId(defaultCandidate ? String(defaultCandidate.id) : "");
+    setTransferDemoteRole("department_lead");
+    setIsTransferModalOpen(true);
+  };
+
+  const handleTransferCaptain = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transferTargetId) return;
+    transferCaptainMutation.mutate({
+      new_captain_id: parseInt(transferTargetId, 10),
+      demote_role: transferDemoteRole,
     });
   };
 
@@ -471,11 +555,7 @@ export default function Settings() {
               <span>Sistem Rolü</span>
               <strong>
                 <span className={`role-badge role-${currentUser?.role || "member"}`}>
-                  {currentUser?.role === "captain"
-                    ? "Kaptan"
-                    : currentUser?.role === "lead"
-                    ? "Birim Lideri"
-                    : "Üye"}
+                  {getRoleLabel(currentUser?.role)}
                 </span>
               </strong>
             </div>
@@ -543,6 +623,48 @@ export default function Settings() {
             {/* 1. ÜYELER VE YETKİLER SEKMESİ */}
             {(!isCaptain || adminTab === "members") && (
               <div className="members-admin-section">
+                {isCaptain ? (
+                  <div className="captain-handover-bar">
+                    <div className="captain-handover-info">
+                      <Crown size={18} color="#f59e0b" />
+                      <div>
+                        <strong>
+                          Mevcut Kaptan{activeCaptains.length > 1 ? "lar" : ""}:{" "}
+                          {activeCaptains.length > 0
+                            ? activeCaptains
+                                .map((c) => `${c.first_name} ${c.last_name}`.trim() || c.username)
+                                .join(", ")
+                            : "—"}
+                        </strong>
+                        <span>
+                          Kaptanlığı başka bir üyeye devredebilir veya tablodan üyelere Kaptan / Birim Lideri rolü atayabilirsiniz.
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="captain-transfer-btn"
+                      disabled={captainCandidates.length === 0}
+                      onClick={handleOpenTransferModal}
+                      title={
+                        captainCandidates.length === 0
+                          ? "Devredilebilecek başka aktif üye bulunmuyor."
+                          : "Kaptanlığı başka bir üyeye devret"
+                      }
+                    >
+                      <ArrowRightLeft size={15} />
+                      Kaptanlığı Devret
+                    </button>
+                  </div>
+                ) : (
+                  <div className="settings-readonly-hint">
+                    <Shield size={15} />
+                    <span>
+                      Yeni birim ekleme, üye onaylama ve kaptan/rol değişiklikleri yalnızca mevcut Kaptan hesabı tarafından bu ekrandan yapılabilir.
+                    </span>
+                  </div>
+                )}
+
                 <div className="table-responsive">
                   <table className="admin-table">
                     <thead>
@@ -578,7 +700,7 @@ export default function Settings() {
                           </td>
                           <td className="text-secondary">{m.email}</td>
                           <td>
-                            {isCaptain && m.id !== currentUser?.id ? (
+                            {isCaptain ? (
                               <select
                                 className="table-select"
                                 value={m.unit_id || ""}
@@ -601,7 +723,7 @@ export default function Settings() {
                             )}
                           </td>
                           <td>
-                            {isCaptain && m.id !== currentUser?.id ? (
+                            {isCaptain && (m.id !== currentUser?.id || activeCaptains.length > 1) ? (
                               <select
                                 className="table-select"
                                 value={m.role}
@@ -613,12 +735,13 @@ export default function Settings() {
                                 }
                               >
                                 <option value="member">Üye</option>
-                                <option value="lead">Birim Lideri</option>
-                                <option value="captain">Kaptan</option>
+                                <option value="lead">Birim Kaptanı</option>
+                                <option value="department_lead">Departman Kaptanı</option>
+                                <option value="captain">Genel Kaptan</option>
                               </select>
                             ) : (
                               <span className={`role-badge role-${m.role}`}>
-                                {m.role === "captain" ? "Kaptan" : m.role === "lead" ? "Lider" : "Üye"}
+                                {getRoleLabel(m.role)}
                               </span>
                             )}
                           </td>
@@ -729,7 +852,8 @@ export default function Settings() {
                                   }
                                 >
                                   <option value="member">Üye</option>
-                                  <option value="lead">Birim Lideri</option>
+                                  <option value="lead">Birim Kaptanı</option>
+                                  <option value="department_lead">Departman Kaptanı</option>
                                 </select>
                               </td>
                               <td>
@@ -1178,6 +1302,78 @@ export default function Settings() {
                   disabled={updateProjectMutation.isPending}
                 >
                   {updateProjectMutation.isPending ? "Kaydediliyor..." : "Değişiklikleri Kaydet"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* KAPTANLIK DEVRİ MODALI */}
+      {isTransferModalOpen && (
+        <div className="settings-modal-overlay">
+          <div className="settings-modal">
+            <div className="settings-modal-header">
+              <h3>Kaptanlığı Devret</h3>
+              <button
+                type="button"
+                className="close-btn"
+                onClick={() => setIsTransferModalOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleTransferCaptain} className="settings-modal-form">
+              <div className="transfer-warning-box">
+                <Crown size={18} color="#f59e0b" />
+                <p>
+                  Seçtiğiniz üye yeni <strong>Kaptan</strong> olarak tam organizasyon ve birim yönetimine sahip olacak;
+                  sizin rolünüz ise aşağıda seçtiğiniz role güncellenecektir.
+                </p>
+              </div>
+              <div className="form-group">
+                <label>Yeni Kaptan Seç *</label>
+                <select
+                  required
+                  value={transferTargetId}
+                  onChange={(e) => setTransferTargetId(e.target.value)}
+                >
+                  {captainCandidates.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {`${candidate.first_name} ${candidate.last_name}`.trim() || candidate.username} (
+                      {candidate.unit_name || "Birim yok"} · {getRoleLabel(candidate.role)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Devir Sonrası Kendi Rolünüz</label>
+                <select
+                  value={transferDemoteRole}
+                  onChange={(e) =>
+                    setTransferDemoteRole(e.target.value as "department_lead" | "lead" | "member")
+                  }
+                >
+                  <option value="department_lead">
+                    Departman Kaptanı (Kendi birimini yönetir + diğer birimlere yorum yapar)
+                  </option>
+                  <option value="lead">Birim Kaptanı (Kendi alt birimini yönetir)</option>
+                  <option value="member">Üye</option>
+                </select>
+              </div>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn-cancel"
+                  onClick={() => setIsTransferModalOpen(false)}
+                >
+                  İptal
+                </button>
+                <button
+                  type="submit"
+                  className="btn-submit"
+                  disabled={!transferTargetId || transferCaptainMutation.isPending}
+                >
+                  {transferCaptainMutation.isPending ? "Devrediliyor..." : "Kaptanlığı Devret"}
                 </button>
               </div>
             </form>

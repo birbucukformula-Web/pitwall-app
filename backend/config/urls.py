@@ -8,7 +8,7 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework import serializers
 from apps.accounts.views import (
-    MemberListView, MemberDetailView,
+    MemberListView, MemberDetailView, CaptainTransferView,
     NotificationListView, NotificationReadView,
     NotificationMarkAllReadView, NotificationUnreadCountView
 )
@@ -63,6 +63,7 @@ urlpatterns = [
     # API Endpoint'leri
     path('api/v1/auth/', include('apps.accounts.urls')),
     path('api/v1/members/', MemberListView.as_view(), name='members'),
+    path('api/v1/members/transfer-captain/', CaptainTransferView.as_view(), name='transfer_captain'),
     path('api/v1/members/<int:pk>/', MemberDetailView.as_view(), name='member_detail'),
     path('api/v1/notifications/', NotificationListView.as_view(), name='notification_list'),
     path('api/v1/notifications/<int:pk>/read/', NotificationReadView.as_view(), name='notification_read'),

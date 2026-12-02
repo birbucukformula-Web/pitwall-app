@@ -7,6 +7,7 @@ from apps.accounts.permissions import (
     IsCaptain,
     IsLeadOrCaptain,
     get_visible_unit_ids,
+    get_write_unit_ids,
 )
 
 
@@ -57,7 +58,12 @@ class UnitViewSet(viewsets.ModelViewSet):
         scope = self.request.query_params.get('scope')
 
         # ?scope=all veya tekil görüntüleme (retrieve) ile organizasyondaki tüm birimler salt okunur listelenebilir
-        if scope != 'all' and self.action != 'retrieve':
+        # ?scope=write ile yalnızca görev oluşturma/düzenleme yetkisi olan birimler döner
+        if scope == 'write':
+            write_ids = get_write_unit_ids(user)
+            if write_ids is not None:
+                queryset = queryset.filter(id__in=write_ids)
+        elif scope != 'all' and self.action != 'retrieve':
             visible_ids = get_visible_unit_ids(user)
             if visible_ids is not None:
                 queryset = queryset.filter(id__in=visible_ids)

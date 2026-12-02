@@ -5,9 +5,10 @@ from django.conf import settings
 
 class User(AbstractUser):
     class Role(models.TextChoices):
-        CAPTAIN = 'captain', 'Captain'
-        LEAD = 'lead', 'Lead'
-        MEMBER = 'member', 'Member'
+        CAPTAIN = 'captain', 'Genel Kaptan'
+        DEPARTMENT_LEAD = 'department_lead', 'Departman Kaptanı'
+        LEAD = 'lead', 'Birim Kaptanı'
+        MEMBER = 'member', 'Üye'
 
     organization = models.ForeignKey(
         'organizations.Organization',

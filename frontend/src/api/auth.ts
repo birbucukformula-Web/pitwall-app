@@ -7,6 +7,7 @@ export interface LoginResponse {
 
 export type UserRole =
   | "captain"
+  | "department_lead"
   | "lead"
   | "member";
 
@@ -16,9 +17,12 @@ export interface UserResponse {
   first_name: string;
   last_name: string;
   role: UserRole;
+  unit_id?: number | null;
   unit_name?: string | null;
   avatar?: string;
-  accessible_unit_ids?: number[];
+  accessible_unit_ids?: number[] | null;
+  writable_unit_ids?: number[] | null;
+  can_comment_all_units?: boolean;
 
   organization: {
     id: number;

@@ -182,15 +182,27 @@ export default function TaskDrawer({
 
   if (!task) return null;
 
+  const canWorkInTaskUnit =
+    permissions.role === "member"
+      ? task.unit
+        ? permissions.canAccessUnit(task.unit.id)
+        : false
+      : task.unit
+        ? permissions.canWriteUnit(task.unit.id)
+        : user?.role === "captain";
+
   const isReadOnly =
-    readOnly ||
-    (Boolean(task.unit) && !permissions.canAccessUnit(task.unit!.id));
+    readOnly || !canWorkInTaskUnit;
+
+  const canCommentTask = task.unit
+    ? permissions.canCommentUnit(task.unit.id)
+    : user?.role === "captain";
 
   const canManageSubtasks =
     !isReadOnly &&
     permissions.canEditTask &&
     (task.unit
-      ? permissions.canAccessUnit(task.unit.id)
+      ? permissions.canWriteUnit(task.unit.id)
       : user?.role === "captain");
 
   const completedSubtaskCount = subtasks.filter(
@@ -677,12 +689,18 @@ export default function TaskDrawer({
 
         {/* COMMENT COMPOSER */}
 
-        {isReadOnly ? (
-          <div className="drawer-readonly-note">
-            <Lock size={14} />
-            <span>Bu departmanda yalnızca salt okunur görüntüleme yetkiniz var.</span>
+        {isReadOnly && (
+          <div className={`drawer-readonly-note ${canCommentTask ? "comment-allowed" : ""}`}>
+            {canCommentTask ? <MessageCircle size={14} /> : <Lock size={14} />}
+            <span>
+              {canCommentTask
+                ? "Bu birimde görev düzenleyemezsiniz; ancak yorum yazabilirsiniz."
+                : "Bu departmanda yalnızca salt okunur görüntüleme yetkiniz var."}
+            </span>
           </div>
-        ) : (
+        )}
+
+        {canCommentTask && (
           <div className="comment-composer">
             <div className="composer-avatar">
               <AvatarContent

@@ -74,7 +74,12 @@ export default function ProjectTasksTab({
   const permissions = getPermissions(user);
 
   const canManageProjectTasks =
-    permissions.canAccessUnit(projectId);
+    permissions.canWriteUnit(projectId);
+
+  const canChangeProjectStatus =
+    permissions.role === "member"
+      ? permissions.canAccessUnit(projectId)
+      : canManageProjectTasks;
 
   const canCreateTask =
     permissions.canCreateTask &&
@@ -90,7 +95,7 @@ export default function ProjectTasksTab({
 
   const canDragTasks =
     permissions.canChangeTaskStatus &&
-    canManageProjectTasks;
+    canChangeProjectStatus;
 
   const [selectedTask, setSelectedTask] =
     useState<Task | null>(null);
@@ -858,7 +863,7 @@ export default function ProjectTasksTab({
       <TaskDrawer
         task={selectedTask}
         onClose={handleCloseDrawer}
-        readOnly={!canManageProjectTasks}
+        readOnly={!canChangeProjectStatus}
         onEdit={
           canEditTask
             ? (task) => {

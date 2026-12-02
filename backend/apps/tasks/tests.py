@@ -405,4 +405,101 @@ class RoleBasedAccessTests(TestCase):
         self.assertEqual(stats_res.status_code, status.HTTP_200_OK)
         self.assertEqual(stats_res.data['total'], 3)
 
+    def test_four_tier_captain_department_lead_and_sub_unit_permissions(self):
+        """
+        Genel Kaptan -> Teknik Kaptan (department_lead) -> Departman Kaptanı -> Alt Birim Kaptanı (lead)
+        hiyerarşisi, aşağı yönlü yazma izni ve departman kaptanının tüm birimlere yorum yetkisi testi.
+        """
+        from apps.accounts.models import Notification
+
+        # Ağaç: Teknik -> Mekanik -> Şasi ; Teknik -> Elektrik ; Bando (ayrı kök)
+        teknik = Unit.objects.create(organization=self.org, name="Teknik")
+        mekanik = Unit.objects.create(organization=self.org, name="Mekanik", parent=teknik)
+        sasi = Unit.objects.create(organization=self.org, name="Şasi", parent=mekanik)
+        elektrik = Unit.objects.create(organization=self.org, name="Elektrik", parent=teknik)
+        bando = Unit.objects.create(organization=self.org, name="Bando")
+
+        teknik_kaptan = User.objects.create_user(
+            username="tek_cap", email="tek@pitwall.app", password="pitwall123",
+            organization=self.org, role="department_lead", unit=teknik
+        )
+        mekanik_kaptan = User.objects.create_user(
+            username="mek_cap", email="mekcap@pitwall.app", password="pitwall123",
+            organization=self.org, role="department_lead", unit=mekanik
+        )
+        sasi_lider = User.objects.create_user(
+            username="sasi_lead", email="sasilead@pitwall.app", password="pitwall123",
+            organization=self.org, role="lead", unit=sasi
+        )
+        bando_uye = User.objects.create_user(
+            username="bando_mem", email="bandomem@pitwall.app", password="pitwall123",
+            organization=self.org, role="member", unit=bando
+        )
+
+        task_teknik = Task.objects.create(organization=self.org, unit=teknik, title="Teknik Plan")
+        task_mekanik = Task.objects.create(organization=self.org, unit=mekanik, title="Mekanik Plan")
+        task_elektrik = Task.objects.create(organization=self.org, unit=elektrik, title="Elektrik Plan")
+        task_bando = Task.objects.create(organization=self.org, unit=bando, title="Bando Repertuvar")
+        task_bando.assigned_to.add(bando_uye)
+
+        # 1. Teknik Kaptan Mekanik+Şasi'ye görev açabilir (201), Bando'ya açamaz (403)
+        self.client.force_authenticate(user=teknik_kaptan)
+        write_units_res = self.client.get('/api/v1/units/?scope=write')
+        write_unit_names = [u['name'] for u in write_units_res.data]
+        self.assertIn("Teknik", write_unit_names)
+        self.assertIn("Mekanik", write_unit_names)
+        self.assertIn("Şasi", write_unit_names)
+        self.assertIn("Elektrik", write_unit_names)
+        self.assertNotIn("Bando", write_unit_names)
+
+        ok_sasi_task = self.client.post('/api/v1/tasks/', {'title': 'Şasi Kontrol', 'unit': sasi.id})
+        self.assertEqual(ok_sasi_task.status_code, status.HTTP_201_CREATED)
+
+        denied_bando = self.client.post('/api/v1/tasks/', {'title': 'Bando Yetkisiz', 'unit': bando.id})
+        self.assertEqual(denied_bando.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Teknik Kaptan Bando görevini düzenleyemez (403/404) ama Bando görevine yorum yapabilir (201)
+        patch_bando = self.client.patch(f'/api/v1/tasks/{task_bando.id}/', {'status': 'done'})
+        self.assertIn(patch_bando.status_code, [status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND])
+
+        comment_bando = self.client.post(f'/api/v1/tasks/{task_bando.id}/activities/', {
+            'content': 'Rollout tarihi için koordinasyon yorumu.'
+        })
+        self.assertEqual(comment_bando.status_code, status.HTTP_201_CREATED)
+        # Bando sorumlusu bu yorumdan bildirim almalı; Teknik Kaptan Bando görevinden bildirim almamalı
+        self.assertTrue(Notification.objects.filter(recipient=bando_uye, task=task_bando, type="comment").exists())
+        task_bando.assigned_to.add(teknik_kaptan)
+        self.assertFalse(Notification.objects.filter(recipient=teknik_kaptan, task=task_bando).exists())
+
+        # 2. Mekanik Kaptanı üst birim Teknik'i veya kardeş Elektrik'i düzenleyemez (403/404), ama Elektrik'e yorum yapabilir (201)
+        self.client.force_authenticate(user=mekanik_kaptan)
+        self.assertIn(
+            self.client.patch(f'/api/v1/tasks/{task_teknik.id}/', {'title': 'Üst Değişim'}).status_code,
+            [status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND]
+        )
+        self.assertIn(
+            self.client.patch(f'/api/v1/tasks/{task_elektrik.id}/', {'status': 'done'}).status_code,
+            [status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND]
+        )
+        ok_cross_comment = self.client.post(f'/api/v1/tasks/{task_elektrik.id}/activities/', {
+            'content': 'Kablo demeti şasi braketiyle çakışıyor.'
+        })
+        self.assertEqual(ok_cross_comment.status_code, status.HTTP_201_CREATED)
+
+        # 3. Şasi Birim Kaptanı (lead) kendi birimini yönetir, üst Mekanik görevini düzenleyemez (403) ve Bando'ya yorum yapamaz (404)
+        self.client.force_authenticate(user=sasi_lider)
+        sasi_write_units = [u['name'] for u in self.client.get('/api/v1/units/?scope=write').data]
+        self.assertEqual(sasi_write_units, ["Şasi"])
+
+        edit_parent_mek = self.client.patch(f'/api/v1/tasks/{task_mekanik.id}/', {'title': 'Üst Müdahale'})
+        self.assertEqual(edit_parent_mek.status_code, status.HTTP_403_FORBIDDEN)
+
+        create_parent_mek = self.client.post('/api/v1/tasks/', {'title': 'Üste Görev', 'unit': mekanik.id})
+        self.assertEqual(create_parent_mek.status_code, status.HTTP_403_FORBIDDEN)
+
+        comment_foreign_bando = self.client.post(f'/api/v1/tasks/{task_bando.id}/activities/', {
+            'content': 'Yetkisiz yorum'
+        })
+        self.assertEqual(comment_foreign_bando.status_code, status.HTTP_404_NOT_FOUND)
+
 

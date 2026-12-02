@@ -870,3 +870,9 @@
   color: var(--text-muted);
   font-size: 12px;
 }
+
+.drawer-readonly-note.comment-allowed {
+  padding: 10px 20px;
+  color: #2563eb;
+  background: rgba(59, 130, 246, 0.08);
+}

@@ -165,3 +165,11 @@ class UnitAPIPermissionTest(TestCase):
         self.assertIn('Mekanik', all_names)
         self.assertNotIn(foreign_unit.name, all_names)
 
+        # Captain başka organizasyona ait bir birimi parent olarak atayamaz (400)
+        self.client.force_authenticate(user=self.captain)
+        cross_parent = self.client.post('/api/v1/units/', {
+            'name': 'Yeni Alt Birim',
+            'parent': foreign_unit.id,
+        })
+        self.assertEqual(cross_parent.status_code, 400)
+
