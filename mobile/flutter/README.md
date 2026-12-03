@@ -1,7 +1,7 @@
 # PitWall Mobil (Flutter)
 
-Android + iOS proje iskeleti ve API katmanı. Ekranlar henüz yok; `features/`
-altındaki klasörlere eklenecek.
+Android + iOS proje iskeleti, API katmanı, giriş ekranı ve profil bilgili ana
+ekran. Diğer ekranlar `features/` altındaki klasörlere eklenecek.
 
 ## Çalıştırma
 
@@ -23,12 +23,16 @@ lib/
 │   ├── network/api_client.dart  # Dio + Bearer token + 401'de sessiz yenileme
 │   ├── network/api_exception.dart  # API hatası → Türkçe mesaj
 │   ├── storage/token_storage.dart  # Keychain / Keystore
-│   └── theme/app_theme.dart
+│   ├── theme/app_theme.dart
+│   └── widgets/user_avatar.dart # profil fotoğrafı (hazır avatar / yüklenen foto)
 ├── data/
 │   ├── models/                  # Task, Unit, Project, Member, Activity, AppUser…
 │   ├── pitwall_api.dart         # API sözleşmesindeki her uç için bir metot
 │   └── providers.dart           # Riverpod sağlayıcıları
-└── features/                    # auth, home, tasks, units, projects, team, profile
+└── features/
+    ├── auth/                    # AuthController (oturum durumu), giriş ekranı
+    ├── home/                    # ana ekran: ad, fotoğraf, rol, departman, takım
+    └── tasks/ units/ projects/ team/   # henüz boş
 ```
 
 ## API

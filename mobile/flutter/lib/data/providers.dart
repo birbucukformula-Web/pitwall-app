@@ -18,7 +18,7 @@ final pitwallApiProvider = Provider<PitwallApi>(
       PitwallApi(ref.watch(apiClientProvider), ref.watch(tokenStorageProvider)),
 );
 
-/// Sunucu sağlık durumu (iskelet ekranında gösterilir).
-final healthProvider = FutureProvider<HealthStatus>(
-  (ref) => ref.watch(pitwallApiProvider).health(),
+/// `GET /units/` — kullanıcının departmanını bulmak için de kullanılır.
+final unitsProvider = FutureProvider<List<Unit>>(
+  (ref) => ref.watch(pitwallApiProvider).units(),
 );

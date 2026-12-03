@@ -37,6 +37,19 @@ class Unit {
   );
 }
 
+/// Bir birimin en üstteki departmanını bulur (birim zaten departmansa
+/// kendisi). Döngüye karşı en fazla 20 adım çıkar.
+Unit? departmentOf(int? unitId, List<Unit> units) {
+  if (unitId == null) return null;
+  final byId = {for (final u in units) u.id: u};
+  var current = byId[unitId];
+  for (var i = 0; i < 20 && current != null && current.parentId != null; i++) {
+    current = byId[current.parentId] ?? current;
+    if (current.parentId != null && !byId.containsKey(current.parentId)) break;
+  }
+  return current;
+}
+
 /// `GET /projects/`.
 class Project {
   const Project({

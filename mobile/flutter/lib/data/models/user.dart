@@ -1,13 +1,18 @@
 import 'json.dart';
 
-/// Rol matrisi (README · Faz 2): captain / lead / member.
+/// Roller backend'deki `User.Role` ile aynı.
 enum UserRole {
-  captain,
-  lead,
-  member;
+  captain('captain', 'Genel Kaptan'),
+  departmentLead('department_lead', 'Departman Kaptanı'),
+  lead('lead', 'Birim Kaptanı'),
+  member('member', 'Üye');
+
+  const UserRole(this.code, this.label);
+  final String code;
+  final String label;
 
   static UserRole parse(Object? v) => UserRole.values.firstWhere(
-    (r) => r.name == v,
+    (r) => r.code == v,
     orElse: () => UserRole.member,
   );
 }
@@ -49,6 +54,7 @@ class AppUser {
     this.organization,
     this.unitId,
     this.unitName,
+    this.avatar,
     this.accessibleUnitIds = const [],
     this.writableUnitIds = const [],
   });
@@ -62,6 +68,10 @@ class AppUser {
   final Organization? organization;
   final int? unitId;
   final String? unitName;
+
+  /// Hazır avatar kimliği (`red`, `frog`…) veya `data:image/...;base64,...`
+  /// biçiminde yüklenmiş fotoğraf. Boşsa baş harfler gösterilir.
+  final String? avatar;
   final List<int> accessibleUnitIds;
   final List<int> writableUnitIds;
 
@@ -70,7 +80,15 @@ class AppUser {
     return n.isEmpty ? username : n;
   }
 
-  /// Sözleşme: görev oluşturma/silme yalnızca captain ve lead.
+  String get initials {
+    final a = firstName.trim().isEmpty ? '' : firstName.trim()[0];
+    final b = lastName.trim().isEmpty ? '' : lastName.trim()[0];
+    final s = a + b;
+    if (s.isNotEmpty) return s.toUpperCase();
+    return username.isEmpty ? '?' : username[0].toUpperCase();
+  }
+
+  /// Sözleşme: görev oluşturma/silme yalnızca kaptanlar (üye hariç).
   bool get canManageTasks => role != UserRole.member;
 
   factory AppUser.fromJson(Map<String, dynamic> j) => AppUser(
@@ -85,6 +103,7 @@ class AppUser {
         : null,
     unitId: asInt(j['unit_id']),
     unitName: j['unit_name'] as String?,
+    avatar: j['avatar'] as String?,
     accessibleUnitIds: asIntList(j['accessible_unit_ids']),
     writableUnitIds: asIntList(j['writable_unit_ids']),
   );
