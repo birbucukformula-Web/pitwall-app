@@ -170,12 +170,13 @@ apps/tasks/models.py -> TaskActivity (Model Aktifleştirme & Genişletme)
 
 ---
 
-## 📌 İleriki Faz Notu: Faz 4 — Ergonomi, Hız & İçerik (Notion & Cubicl Deneyimi)
+## 📌 İleriki Faz Notu: Faz 4
 
-Faz 3 başarıyla tamamlandıktan sonra devreye alınacak modüller:
-1. **Alt Görevler & Kontrol Listesi (Checklist with Assignees):** Görev içine atanabilir maddeler, ilerleme çubuğu (`3/5 tamamlandı`).
-2. **Hızlı Görev Ekleme (Inline Quick-Add):** Kolon altında modal açmadan tek tuşla/satırla görev oluşturma.
-3. **Pano Hızlı Filtreleri (My Tasks & Priority):** Tek tıkla "Bana Atananlar", "Gecikenler", "Bu Hafta Bitenler" görünümü.
-4. **Dahili Takım Wiki'si (Notion Lite):** CAD standartları, kural kitabı, kablaj şemaları için blok/markdown zengin metin düzenleyici.
-5. **Dosya & Ek Yönetimi (Attachments):** Görevlere teknik çizim (CAD/PDF), kırık parça fotoğrafları ve belge ekleme.
-6. **Kompakt Tablo / Liste Görünümü (List View):** Pano dışında Excel/Notion benzeri satır bazlı hızlı liste görünümü.
+Faz 3 sonrası güvenlik, vitrin temizliği, performans ve yeni ürün özelliklerinin tamamı için ayrıntılı yol haritası ve kaptan onayı bekleyen seçenekler **[PLAN-FAZ4.md](PLAN-FAZ4.md)** dosyasına taşındı.
+
+Özet başlıklar:
+1. **Şifre Sıfırlama Güvenlik Modeli Seçimi** (Hibrit 2FA/Kaptan Kilidi, Sıfır Dış Servis Kaptan Kontrollü veya Standart E-posta + Sertleştirme) & **P0 Güvenlik Paketi** (rate limit, token iptali, kayıt şifre doğrulaması).
+2. **Yarım / Mock Ekranların Kapatılması** (Duyurular backend API, Proje Detay sekmeleri, `Beni hatırla` ve bildirim tercihleri).
+3. **Performans & Ölçeklenme** (Dashboard N+1 aktivite isteği çözümü, pagination, object storage).
+4. **Ergonomi, Hız & İçerik** (Atanabilir alt görevler, inline quick-add, hızlı filtreler, dahili Wiki, dosya/link ekleri, liste görünümü, soft delete, yaklaşan tarih hatırlatıcıları).
+5. **CI/CD, Frontend Testleri & Repo Hijyeni**.

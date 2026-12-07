@@ -5,7 +5,10 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
+from .authentication import TOKEN_VERSION_CLAIM
 from .models import User, Notification
 from apps.organizations.models import Organization, Unit
 
@@ -47,12 +50,42 @@ class OrganizationSerializer(serializers.ModelSerializer):
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     username_field = User.USERNAME_FIELD
 
+    @classmethod
+    def get_token(cls, user):
+        token = super().get_token(user)
+        token[TOKEN_VERSION_CLAIM] = user.token_version
+        return token
+
     def validate(self, attrs):
         username_input = attrs.get(self.username_field)
         if username_input:
-            user = User.objects.filter(email__iexact=username_input).first()
+            cleaned = username_input.strip()
+            user = User.objects.filter(email__iexact=cleaned).first()
             if user:
                 attrs[self.username_field] = user.username
+        return super().validate(attrs)
+
+
+class CustomTokenRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        refresh = self.token_class(attrs["refresh"])
+        user_id = refresh.payload.get(jwt_settings.USER_ID_CLAIM)
+        user = None
+        if user_id is not None:
+            user = User.objects.filter(**{jwt_settings.USER_ID_FIELD: user_id}).first()
+
+        if user is None or not jwt_settings.USER_AUTHENTICATION_RULE(user):
+            raise AuthenticationFailed(
+                self.error_messages["no_active_account"],
+                "no_active_account",
+            )
+
+        if refresh.payload.get(TOKEN_VERSION_CLAIM) != user.token_version:
+            raise AuthenticationFailed(
+                "Oturumunuz geçersiz kılınmış. Lütfen yeniden giriş yapın.",
+                "token_revoked",
+            )
+
         return super().validate(attrs)
 
 class UserSerializer(serializers.ModelSerializer):
@@ -143,9 +176,35 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         fields = ('email', 'first_name', 'last_name', 'password')
 
     def validate_email(self, value):
-        if User.objects.filter(email__iexact=value).exists():
-            raise serializers.ValidationError("This email is already in use.")
-        return value
+        normalized = value.strip().lower()
+        if (
+            User.objects.filter(email__iexact=normalized).exists()
+            or User.objects.filter(username__iexact=normalized).exists()
+        ):
+            raise serializers.ValidationError("Bu e-posta adresi zaten kullanımda.")
+        return normalized
+
+    def validate_first_name(self, value):
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Ad alanı boş bırakılamaz.")
+        return cleaned
+
+    def validate_last_name(self, value):
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Soyad alanı boş bırakılamaz.")
+        return cleaned
+
+    def validate(self, attrs):
+        candidate = User(
+            username=attrs['email'],
+            email=attrs['email'],
+            first_name=attrs['first_name'],
+            last_name=attrs['last_name'],
+        )
+        _validate_new_password(attrs['password'], candidate)
+        return attrs
 
     def create(self, validated_data):
         username = validated_data['email']

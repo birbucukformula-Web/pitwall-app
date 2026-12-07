@@ -39,6 +39,12 @@ class User(AbstractUser):
         blank=True,
         db_index=True
     )
+    token_version = models.PositiveIntegerField(default=0)
+
+    def bump_token_version(self):
+        """Kullanıcının mevcut tüm access ve refresh JWT oturumlarını anında geçersiz kılar."""
+        User.objects.filter(pk=self.pk).update(token_version=models.F('token_version') + 1)
+        self.refresh_from_db(fields=['token_version'])
 
     def __str__(self):
         return f"{self.username} ({self.get_role_display()})"

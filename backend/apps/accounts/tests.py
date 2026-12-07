@@ -597,6 +597,222 @@ class AccountTests(TestCase):
         })
         self.assertEqual(login_res.status_code, status.HTTP_200_OK)
 
+    def test_token_revocation_on_password_change_reset_and_role_or_active_update(self):
+        from django.core import mail
+        from django.test import override_settings
+        import re
+
+        # 1. İlk giriş ve token doğrulaması
+        login_res = self.client.post('/api/v1/auth/login/', {
+            'username': 'testuser',
+            'password': 'pitwall123',
+        })
+        self.assertEqual(login_res.status_code, status.HTTP_200_OK)
+        old_access = login_res.data['access']
+        old_refresh = login_res.data['refresh']
+
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {old_access}')
+        self.assertEqual(self.client.get('/api/v1/auth/me/').status_code, status.HTTP_200_OK)
+
+        # 2. Şifre değişikliği: yeni oturum döner, eski access ve eski refresh ölür
+        change_res = self.client.post('/api/v1/auth/change-password/', {
+            'current_password': 'pitwall123',
+            'new_password': 'Phase4StrongPassword!',
+        })
+        self.assertEqual(change_res.status_code, status.HTTP_200_OK)
+        self.assertIn('access', change_res.data)
+        self.assertIn('refresh', change_res.data)
+
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {old_access}')
+        self.assertEqual(self.client.get('/api/v1/auth/me/').status_code, status.HTTP_401_UNAUTHORIZED)
+
+        self.client.credentials()
+        old_refresh_res = self.client.post('/api/v1/auth/refresh/', {'refresh': old_refresh})
+        self.assertEqual(old_refresh_res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Yeni dönen access ve refresh çalışmalı
+        new_access = change_res.data['access']
+        new_refresh = change_res.data['refresh']
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {new_access}')
+        self.assertEqual(self.client.get('/api/v1/auth/me/').status_code, status.HTTP_200_OK)
+
+        # 3. Şifre sıfırlama sonrası tüm mevcut tokenlar ölür
+        self.client.credentials()
+        with override_settings(CORS_ALLOWED_ORIGINS=['https://pitwall-test.onrender.com']):
+            self.client.post('/api/v1/auth/password-reset/', {'email': 'test@pitwall.app'})
+        match = re.search(r'uid=([^&\s]+)&token=([^\s]+)', mail.outbox[-1].body)
+        self.assertIsNotNone(match)
+        confirm_res = self.client.post('/api/v1/auth/password-reset/confirm/', {
+            'uid': match.group(1),
+            'token': match.group(2),
+            'new_password': 'AnotherStrongPassword2026!',
+        })
+        self.assertEqual(confirm_res.status_code, status.HTTP_200_OK)
+
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {new_access}')
+        self.assertEqual(self.client.get('/api/v1/auth/me/').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.client.credentials()
+        self.assertEqual(
+            self.client.post('/api/v1/auth/refresh/', {'refresh': new_refresh}).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+        # 4. Kaptan rol değiştirdiğinde veya pasife aldığında üyenin tokenları ölür
+        relogin = self.client.post('/api/v1/auth/login/', {
+            'username': 'testuser',
+            'password': 'AnotherStrongPassword2026!',
+        })
+        member_access = relogin.data['access']
+        member_refresh = relogin.data['refresh']
+
+        captain = User.objects.create_user(
+            username='cap_revoke',
+            email='cap_revoke@pitwall.app',
+            password='pitwall123',
+            role='captain',
+            organization=self.org,
+        )
+        self.client.force_authenticate(user=captain)
+        role_patch = self.client.patch(f'/api/v1/members/{self.user.id}/', {'role': 'lead'})
+        self.assertEqual(role_patch.status_code, status.HTTP_200_OK)
+
+        self.client.force_authenticate(user=None)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {member_access}')
+        self.assertEqual(self.client.get('/api/v1/auth/me/').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.client.credentials()
+        self.assertEqual(
+            self.client.post('/api/v1/auth/refresh/', {'refresh': member_refresh}).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_auth_endpoints_rate_limiting_and_proxy_ip_resolution(self):
+        from copy import deepcopy
+        from django.conf import settings as django_settings
+        from django.core.cache import cache
+        from django.test import override_settings
+
+        cache.clear()
+        custom_rf = deepcopy(django_settings.REST_FRAMEWORK)
+        custom_rf['DEFAULT_THROTTLE_RATES'] = {
+            **custom_rf['DEFAULT_THROTTLE_RATES'],
+            'auth_login': '2/minute',
+            'auth_register': '2/minute',
+            'auth_password_reset': '2/minute',
+        }
+
+        try:
+            with override_settings(REST_FRAMEWORK=custom_rf):
+                # X-Forwarded-For soldan spoof edilse bile sağdaki proxy IP'si (NUM_PROXIES=1) esas alınmalı
+                r1 = self.client.post(
+                    '/api/v1/auth/login/',
+                    {'username': 'testuser', 'password': 'wrong'},
+                    HTTP_X_FORWARDED_FOR='1.1.1.1, 203.0.113.5',
+                )
+                r2 = self.client.post(
+                    '/api/v1/auth/login/',
+                    {'username': 'testuser', 'password': 'wrong'},
+                    HTTP_X_FORWARDED_FOR='9.9.9.9, 203.0.113.5',
+                )
+                r3 = self.client.post(
+                    '/api/v1/auth/login/',
+                    {'username': 'testuser', 'password': 'wrong'},
+                    HTTP_X_FORWARDED_FOR='8.8.8.8, 203.0.113.5',
+                )
+                self.assertEqual(r1.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertEqual(r2.status_code, status.HTTP_401_UNAUTHORIZED)
+                self.assertEqual(r3.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+                # Register throttle
+                for idx in range(2):
+                    res = self.client.post('/api/v1/auth/register/', {
+                        'email': f'throttle{idx}@pitwall.app',
+                        'first_name': 'Ali',
+                        'last_name': 'Veli',
+                        'password': 'StrongPassword2026!',
+                    }, HTTP_X_FORWARDED_FOR='198.51.100.7')
+                    self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+                reg_blocked = self.client.post('/api/v1/auth/register/', {
+                    'email': 'throttle2@pitwall.app',
+                    'first_name': 'Ali',
+                    'last_name': 'Veli',
+                    'password': 'StrongPassword2026!',
+                }, HTTP_X_FORWARDED_FOR='198.51.100.7')
+                self.assertEqual(reg_blocked.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+                # Password reset throttle
+                for _ in range(2):
+                    pr = self.client.post(
+                        '/api/v1/auth/password-reset/',
+                        {'email': 'nobody@pitwall.app'},
+                        HTTP_X_FORWARDED_FOR='198.51.100.8',
+                    )
+                    self.assertEqual(pr.status_code, status.HTTP_200_OK)
+                pr_blocked = self.client.post(
+                    '/api/v1/auth/password-reset/',
+                    {'email': 'nobody@pitwall.app'},
+                    HTTP_X_FORWARDED_FOR='198.51.100.8',
+                )
+                self.assertEqual(pr_blocked.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        finally:
+            cache.clear()
+
+    def test_registration_enforces_password_strength_and_normalizes_email(self):
+        # 1. Zayıf / tamamen sayısal / kısa şifreler reddedilmeli
+        for weak_pw in ('123', '12345678', 'password'):
+            res = self.client.post('/api/v1/auth/register/', {
+                'email': 'weak@pitwall.app',
+                'first_name': 'Zeynep',
+                'last_name': 'Demir',
+                'password': weak_pw,
+            })
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Büyük/küçük harf ve boşluk içeren e-posta normalize edilmeli
+        ok_res = self.client.post('/api/v1/auth/register/', {
+            'email': '  New.Member@PitWall.APP  ',
+            'first_name': '  Can  ',
+            'last_name': '  Yılmaz ',
+            'password': 'StrongFormula2026!',
+        })
+        self.assertEqual(ok_res.status_code, status.HTTP_201_CREATED)
+        created = User.objects.get(email='new.member@pitwall.app')
+        self.assertEqual(created.username, 'new.member@pitwall.app')
+        self.assertEqual(created.first_name, 'Can')
+        self.assertEqual(created.last_name, 'Yılmaz')
+
+        # 3. Aynı e-postanın farklı büyük harfli hali tekrar kayıt olamamalı
+        dup_res = self.client.post('/api/v1/auth/register/', {
+            'email': 'NEW.MEMBER@pitwall.app',
+            'first_name': 'Can',
+            'last_name': 'Yılmaz',
+            'password': 'StrongFormula2026!',
+        })
+        self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_resolve_secret_key_production_guard(self):
+        from django.core.exceptions import ImproperlyConfigured
+        from config.settings import INSECURE_DEFAULT_SECRET_KEY, resolve_secret_key
+
+        with self.assertRaises(ImproperlyConfigured):
+            resolve_secret_key('', False, ['gunicorn'])
+
+        with self.assertRaises(ImproperlyConfigured):
+            resolve_secret_key(INSECURE_DEFAULT_SECRET_KEY, False, ['gunicorn'])
+
+        self.assertEqual(
+            resolve_secret_key('prod-super-secret-value-1234567890', False, ['gunicorn']),
+            'prod-super-secret-value-1234567890',
+        )
+        self.assertEqual(
+            resolve_secret_key('', False, ['manage.py', 'collectstatic']),
+            INSECURE_DEFAULT_SECRET_KEY,
+        )
+        self.assertEqual(
+            resolve_secret_key('', True, ['manage.py', 'runserver']),
+            INSECURE_DEFAULT_SECRET_KEY,
+        )
+
+
 
 
 

@@ -1,6 +1,6 @@
 from rest_framework import generics, permissions, exceptions, views, status
 from rest_framework.response import Response
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
@@ -15,6 +15,7 @@ from .emails import (
 from .models import Notification
 from .serializers import (
     CustomTokenObtainPairSerializer,
+    CustomTokenRefreshSerializer,
     UserSerializer,
     UserMeUpdateSerializer,
     UserRegistrationSerializer,
@@ -27,12 +28,22 @@ from .serializers import (
     NotificationSerializer,
 )
 from .permissions import IsAuthenticatedOrgMember, IsCaptain, filter_accessible_notifications
+from .throttles import PitwallScopedRateThrottle
 
 User = get_user_model()
 
 # /auth/login/ endpoint'i
 class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
+    throttle_classes = [PitwallScopedRateThrottle]
+    throttle_scope = 'auth_login'
+
+
+# /auth/refresh/ endpoint'i
+class CustomTokenRefreshView(TokenRefreshView):
+    serializer_class = CustomTokenRefreshSerializer
+    throttle_classes = [PitwallScopedRateThrottle]
+    throttle_scope = 'auth_refresh'
 
 # /auth/me/ endpoint'i (O an giriş yapmış kullanıcının kendi bilgilerini döner/günceller)
 class UserMeView(generics.RetrieveUpdateAPIView):
@@ -118,6 +129,8 @@ class MemberDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def perform_update(self, serializer):
         user = serializer.instance
+        old_role = user.role
+        old_is_active = user.is_active
         new_role = serializer.validated_data.get('role', user.role)
         new_is_active = serializer.validated_data.get('is_active', user.is_active)
 
@@ -126,9 +139,12 @@ class MemberDetailView(generics.RetrieveUpdateDestroyAPIView):
                 _ensure_other_active_captain_exists(self.request.user.organization, user.pk)
 
         if not user.organization:
-            serializer.save(organization=self.request.user.organization)
+            saved_user = serializer.save(organization=self.request.user.organization)
         else:
-            serializer.save()
+            saved_user = serializer.save()
+
+        if (old_is_active and not saved_user.is_active) or (old_is_active and old_role != saved_user.role):
+            saved_user.bump_token_version()
 
     def perform_destroy(self, instance):
         if instance.id == self.request.user.id:
@@ -139,7 +155,8 @@ class MemberDetailView(generics.RetrieveUpdateDestroyAPIView):
             instance.delete()
         else:
             instance.is_active = False
-            instance.save()
+            instance.save(update_fields=['is_active'])
+            instance.bump_token_version()
 
 
 class CaptainTransferView(views.APIView):
@@ -183,6 +200,8 @@ class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     permission_classes = [permissions.AllowAny]
     serializer_class = UserRegistrationSerializer
+    throttle_classes = [PitwallScopedRateThrottle]
+    throttle_scope = 'auth_register'
 
 
 class PasswordResetRequestView(views.APIView):
@@ -191,6 +210,8 @@ class PasswordResetRequestView(views.APIView):
     POST /api/v1/auth/password-reset/
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PitwallScopedRateThrottle]
+    throttle_scope = 'auth_password_reset'
 
     def post(self, request):
         serializer = PasswordResetRequestSerializer(data=request.data)
@@ -231,6 +252,8 @@ class PasswordResetValidateView(views.APIView):
     POST /api/v1/auth/password-reset/validate/
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PitwallScopedRateThrottle]
+    throttle_scope = 'auth_password_reset'
 
     def post(self, request):
         serializer = PasswordResetValidateSerializer(data=request.data)
@@ -244,6 +267,8 @@ class PasswordResetConfirmView(views.APIView):
     POST /api/v1/auth/password-reset/confirm/
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PitwallScopedRateThrottle]
+    throttle_scope = 'auth_password_reset'
 
     def post(self, request):
         serializer = PasswordResetConfirmSerializer(data=request.data)
@@ -252,6 +277,7 @@ class PasswordResetConfirmView(views.APIView):
         user = serializer.validated_data['user']
         user.set_password(serializer.validated_data['new_password'])
         user.save(update_fields=['password'])
+        user.bump_token_version()
         return Response(
             {"detail": "Şifreniz başarıyla güncellendi. Yeni şifrenizle giriş yapabilirsiniz."},
             status=status.HTTP_200_OK,
@@ -271,7 +297,16 @@ class ChangePasswordView(views.APIView):
 
         request.user.set_password(serializer.validated_data['new_password'])
         request.user.save(update_fields=['password'])
-        return Response({"detail": "Şifreniz başarıyla değiştirildi."}, status=status.HTTP_200_OK)
+        request.user.bump_token_version()
+        fresh_refresh = CustomTokenObtainPairSerializer.get_token(request.user)
+        return Response(
+            {
+                "detail": "Şifreniz başarıyla değiştirildi.",
+                "access": str(fresh_refresh.access_token),
+                "refresh": str(fresh_refresh),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 # ==========================================

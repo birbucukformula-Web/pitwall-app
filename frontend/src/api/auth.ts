@@ -97,11 +97,18 @@ export const authApi = {
     }) as Promise<{ detail: string }>;
   },
 
-  changePassword: (data: { current_password: string; new_password: string }) => {
-    return fetchApi("/auth/change-password/", {
+  changePassword: async (data: { current_password: string; new_password: string }) => {
+    const res = (await fetchApi("/auth/change-password/", {
       method: "POST",
       body: JSON.stringify(data),
       requireAuth: true,
-    }) as Promise<{ detail: string }>;
+    })) as { detail: string; access?: string; refresh?: string };
+    if (res.access) {
+      localStorage.setItem("access", res.access);
+    }
+    if (res.refresh) {
+      localStorage.setItem("refresh", res.refresh);
+    }
+    return res;
   },
 };

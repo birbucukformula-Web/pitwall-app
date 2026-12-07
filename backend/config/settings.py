@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 from datetime import timedelta
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # BASE_DIR: backend klasörünü işaret eder
@@ -11,9 +12,25 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # .env dosyasını yüklüyoruz
 load_dotenv(os.path.join(BASE_DIR, '.env'))
 
-SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-default-key')
+INSECURE_DEFAULT_SECRET_KEY = 'django-insecure-default-key'
+
+
+def resolve_secret_key(raw_key, debug, argv):
+    """DEBUG=False ortamında güvenli bir SECRET_KEY zorunluluğunu denetler."""
+    key = (raw_key or '').strip()
+    is_test_or_collectstatic = 'test' in argv or 'collectstatic' in argv
+    if key and (debug or is_test_or_collectstatic or key != INSECURE_DEFAULT_SECRET_KEY):
+        return key
+    if debug or is_test_or_collectstatic:
+        return INSECURE_DEFAULT_SECRET_KEY
+    raise ImproperlyConfigured(
+        "Production ortamında (DEBUG=False) güvenli bir SECRET_KEY ortam değişkeni tanımlanmalıdır."
+    )
+
 
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
+IS_TEST = 'test' in sys.argv
+SECRET_KEY = resolve_secret_key(os.getenv('SECRET_KEY'), DEBUG, sys.argv)
 
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', '').split(',') if os.getenv('ALLOWED_HOSTS') else []
 
@@ -114,11 +131,35 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # REST Framework Ayarları
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'apps.accounts.authentication.PitwallJWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
+    'DEFAULT_THROTTLE_CLASSES': (
+        'apps.accounts.throttles.PitwallAnonRateThrottle',
+        'apps.accounts.throttles.PitwallUserRateThrottle',
+    ),
+    'DEFAULT_THROTTLE_RATES': (
+        {
+            'anon': '10000/minute',
+            'user': '10000/minute',
+            'auth_login': '10000/minute',
+            'auth_refresh': '10000/minute',
+            'auth_register': '10000/minute',
+            'auth_password_reset': '10000/minute',
+        }
+        if IS_TEST
+        else {
+            'anon': os.getenv('THROTTLE_ANON_RATE', '60/minute'),
+            'user': os.getenv('THROTTLE_USER_RATE', '300/minute'),
+            'auth_login': os.getenv('THROTTLE_AUTH_LOGIN_RATE', '10/minute'),
+            'auth_refresh': os.getenv('THROTTLE_AUTH_REFRESH_RATE', '30/minute'),
+            'auth_register': os.getenv('THROTTLE_AUTH_REGISTER_RATE', '5/minute'),
+            'auth_password_reset': os.getenv('THROTTLE_AUTH_RESET_RATE', '5/minute'),
+        }
+    ),
+    'NUM_PROXIES': int(os.getenv('DRF_NUM_PROXIES', '1')),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
