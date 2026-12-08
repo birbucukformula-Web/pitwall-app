@@ -1,7 +1,9 @@
+from django.db import transaction
 from rest_framework import viewsets, exceptions
 from rest_framework.permissions import IsAuthenticated
 from .models import Organization, Project, Unit
 from .serializers import OrganizationSerializer, ProjectSerializer, UnitSerializer
+from apps.tasks.models import Task
 from apps.accounts.permissions import (
     IsAuthenticatedOrgMember,
     IsCaptain,
@@ -74,6 +76,46 @@ class UnitViewSet(viewsets.ModelViewSet):
         serializer.save(organization=self.request.user.organization)
 
     def perform_destroy(self, instance):
+        transfer_to = (self.request.query_params.get('transfer_to') or '').strip()
+        force_delete = (self.request.query_params.get('force') or '').lower() == 'true'
+
+        if transfer_to and force_delete:
+            raise exceptions.ValidationError(
+                "Aynı anda hem taşıma hem de kalıcı silme seçeneği kullanılamaz."
+            )
+
+        if transfer_to:
+            try:
+                target_id = int(transfer_to)
+            except ValueError as exc:
+                raise exceptions.ValidationError("Geçersiz hedef birim.") from exc
+
+            target_unit = Unit.objects.filter(
+                pk=target_id,
+                organization=instance.organization,
+            ).first()
+            if not target_unit:
+                raise exceptions.ValidationError("Hedef birim organizasyonunuzda bulunamadı.")
+            if target_unit.id in instance.get_descendant_ids():
+                raise exceptions.ValidationError(
+                    "İçerik silinen birimin kendisine veya alt birimlerine taşınamaz."
+                )
+
+            with transaction.atomic():
+                instance.children.update(parent=target_unit)
+                instance.tasks.update(unit=target_unit)
+                instance.members.update(unit=target_unit)
+                instance.delete()
+            return
+
+        if force_delete:
+            descendant_ids = instance.get_descendant_ids()
+            with transaction.atomic():
+                Task.objects.filter(unit_id__in=descendant_ids).delete()
+                for unit_id in reversed(descendant_ids):
+                    Unit.objects.filter(pk=unit_id).delete()
+            return
+
         if instance.children.exists():
             raise exceptions.ValidationError(
                 "Bu birime bağlı alt birimler bulunmaktadır. Önce alt birimleri başka bir üst birime taşıyın veya silin."

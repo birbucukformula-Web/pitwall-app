@@ -173,3 +173,73 @@ class UnitAPIPermissionTest(TestCase):
         })
         self.assertEqual(cross_parent.status_code, 400)
 
+    def test_unit_delete_transfer_and_force_delete_and_serializer_counts(self):
+        from apps.tasks.models import Task
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+
+        grandchild = Unit.objects.create(name="Grandchild", organization=self.org, parent=self.child_unit)
+        done_task = Task.objects.create(
+            organization=self.org,
+            unit=self.child_unit,
+            title="Bitmiş görev",
+            status=Task.Status.DONE,
+        )
+        child_task = Task.objects.create(
+            organization=self.org,
+            unit=grandchild,
+            title="Alt birim görevi",
+            status=Task.Status.TODO,
+        )
+        self.member.unit = self.child_unit
+        self.member.save(update_fields=['unit'])
+
+        self.client.force_authenticate(user=self.captain)
+
+        # 1. Serializer bitmiş görev olsa bile total_task_count ve child_unit_count dönmeli
+        detail_res = self.client.get(f'/api/v1/units/{self.child_unit.id}/')
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertEqual(detail_res.data['task_count'], 0)
+        self.assertEqual(detail_res.data['total_task_count'], 1)
+        self.assertEqual(detail_res.data['child_unit_count'], 1)
+
+        # 2. Geçersiz kombinasyon / kendine veya alt birime taşıma 400 dönmeli
+        self.assertEqual(
+            self.client.delete(
+                f'/api/v1/units/{self.child_unit.id}/?transfer_to={self.parent_unit.id}&force=true'
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.delete(
+                f'/api/v1/units/{self.child_unit.id}/?transfer_to={grandchild.id}'
+            ).status_code,
+            400,
+        )
+
+        # 3. transfer_to ile silme: görev, alt birim ve üye üst birime taşınmalı
+        transfer_res = self.client.delete(
+            f'/api/v1/units/{self.child_unit.id}/?transfer_to={self.parent_unit.id}'
+        )
+        self.assertEqual(transfer_res.status_code, 204)
+        self.assertFalse(Unit.objects.filter(pk=self.child_unit.id).exists())
+
+        done_task.refresh_from_db()
+        grandchild.refresh_from_db()
+        self.member.refresh_from_db()
+        self.assertEqual(done_task.unit_id, self.parent_unit.id)
+        self.assertEqual(grandchild.parent_id, self.parent_unit.id)
+        self.assertEqual(self.member.unit_id, self.parent_unit.id)
+
+        # 4. force=true ile silme: birim, alt birimleri ve görevler silinmeli; üye korunmalı
+        force_res = self.client.delete(f'/api/v1/units/{self.parent_unit.id}/?force=true')
+        self.assertEqual(force_res.status_code, 204)
+        self.assertFalse(Unit.objects.filter(pk=self.parent_unit.id).exists())
+        self.assertFalse(Unit.objects.filter(pk=grandchild.id).exists())
+        self.assertFalse(Task.objects.filter(pk=done_task.id).exists())
+        self.assertFalse(Task.objects.filter(pk=child_task.id).exists())
+        self.member.refresh_from_db()
+        self.assertTrue(User.objects.filter(pk=self.member.id).exists())
+        self.assertIsNone(self.member.unit)
+
+

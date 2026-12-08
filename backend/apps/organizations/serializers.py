@@ -28,6 +28,8 @@ class UnitSerializer(serializers.ModelSerializer):
     parent_name = serializers.SerializerMethodField()
     member_count = serializers.SerializerMethodField()
     task_count = serializers.SerializerMethodField()
+    total_task_count = serializers.SerializerMethodField()
+    child_unit_count = serializers.SerializerMethodField()
     unit_members = UnitMemberSerializer(source='members', many=True, read_only=True)
 
     class Meta:
@@ -35,7 +37,7 @@ class UnitSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'code', 'color',
             'parent', 'parent_name',
-            'member_count', 'task_count',
+            'member_count', 'task_count', 'total_task_count', 'child_unit_count',
             'organization', 'unit_members'
         ]
         read_only_fields = ['organization']
@@ -61,6 +63,12 @@ class UnitSerializer(serializers.ModelSerializer):
 
     def get_task_count(self, obj):
         return obj.tasks.filter(status__in=['todo', 'in_progress', 'review']).count()
+
+    def get_total_task_count(self, obj):
+        return obj.tasks.count()
+
+    def get_child_unit_count(self, obj):
+        return obj.children.count()
 
 class ProjectSerializer(serializers.ModelSerializer):
     class Meta:

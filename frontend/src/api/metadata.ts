@@ -71,8 +71,19 @@ export const metadataApi = {
       body: JSON.stringify(data),
     });
   },
-  deleteUnit: async (id: number): Promise<void> => {
-    return fetchApi(`/units/${id}/`, {
+  deleteUnit: async (
+    id: number,
+    options?: { transferTo?: number; force?: boolean }
+  ): Promise<void> => {
+    const params = new URLSearchParams();
+    if (options?.transferTo) {
+      params.append("transfer_to", String(options.transferTo));
+    }
+    if (options?.force) {
+      params.append("force", "true");
+    }
+    const query = params.toString();
+    return fetchApi(query ? `/units/${id}/?${query}` : `/units/${id}/`, {
       method: "DELETE",
     });
   },

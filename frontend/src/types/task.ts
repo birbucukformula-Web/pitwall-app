@@ -34,6 +34,8 @@ export type Unit = {
   parent?: number | null;
   parent_name?: string | null;
   task_count?: number;
+  total_task_count?: number;
+  child_unit_count?: number;
   member_count?: number;
   description?: string;
 };

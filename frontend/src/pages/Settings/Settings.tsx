@@ -126,6 +126,12 @@ export default function Settings() {
   const [editUnitColor, setEditUnitColor] = useState(PRESET_COLORS[0]);
   const [editUnitParent, setEditUnitParent] = useState<string>("");
 
+  // Birim Silme Modalı State'leri
+  const [deletingUnit, setDeletingUnit] = useState<Unit | null>(null);
+  const [deleteMode, setDeleteMode] = useState<"transfer" | "force">("transfer");
+  const [deleteTransferTargetId, setDeleteTransferTargetId] = useState<string>("");
+  const [deleteModalError, setDeleteModalError] = useState<string | null>(null);
+
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [projectName, setProjectName] = useState("");
   const [projectDescription, setProjectDescription] = useState("");
@@ -242,13 +248,30 @@ export default function Settings() {
   });
 
   const deleteUnitMutation = useMutation({
-    mutationFn: (id: number) => metadataApi.deleteUnit(id),
-    onSuccess: () => {
+    mutationFn: ({
+      id,
+      options,
+    }: {
+      id: number;
+      options?: { transferTo?: number; force?: boolean };
+    }) => metadataApi.deleteUnit(id, options),
+    onSuccess: (_data, variables) => {
       refreshUnitCaches();
-      setSuccessMessage("Birim başarıyla silindi.");
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+      setDeletingUnit(null);
+      setDeleteModalError(null);
+      if (variables.options?.transferTo) {
+        setSuccessMessage("Birim içeriği hedef birime taşındı ve birim silindi.");
+      } else {
+        setSuccessMessage("Birim başarıyla silindi.");
+      }
     },
-    onError: (err: any) => {
-      setErrorMessage(err.message || "Birim silinemedi.");
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Birim silinemedi.";
+      setDeleteModalError(msg);
+      setErrorMessage(msg);
     },
   });
 
@@ -340,6 +363,70 @@ export default function Settings() {
         color: editUnitColor,
         parent: editUnitParent ? parseInt(editUnitParent) : null,
       },
+    });
+  };
+
+  const getDescendantUnitIds = (rootId: number): Set<number> => {
+    const blocked = new Set<number>([rootId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const item of units) {
+        if (item.parent && blocked.has(item.parent) && !blocked.has(item.id)) {
+          blocked.add(item.id);
+          added = true;
+        }
+      }
+    }
+    return blocked;
+  };
+
+  const getTransferCandidates = (unit: Unit): Unit[] => {
+    const blockedIds = getDescendantUnitIds(unit.id);
+    return units.filter((item) => !blockedIds.has(item.id));
+  };
+
+  const handleOpenDeleteUnit = (u: Unit) => {
+    const candidates = getTransferCandidates(u);
+    const defaultTarget =
+      (u.parent && candidates.find((c) => c.id === u.parent)) || candidates[0];
+    setDeletingUnit(u);
+    setDeleteModalError(null);
+    setDeleteTransferTargetId(defaultTarget ? String(defaultTarget.id) : "");
+    setDeleteMode(candidates.length > 0 ? "transfer" : "force");
+  };
+
+  const handleConfirmDeleteUnit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletingUnit) return;
+    setDeleteModalError(null);
+
+    const taskTotal = deletingUnit.total_task_count ?? deletingUnit.task_count ?? 0;
+    const childTotal =
+      deletingUnit.child_unit_count ??
+      units.filter((item) => item.parent === deletingUnit.id).length;
+    const hasContents = taskTotal > 0 || childTotal > 0;
+
+    if (!hasContents) {
+      deleteUnitMutation.mutate({ id: deletingUnit.id });
+      return;
+    }
+
+    if (deleteMode === "transfer") {
+      if (!deleteTransferTargetId) {
+        setDeleteModalError("Lütfen görevlerin taşınacağı hedef birimi seçin.");
+        return;
+      }
+      deleteUnitMutation.mutate({
+        id: deletingUnit.id,
+        options: { transferTo: parseInt(deleteTransferTargetId, 10) },
+      });
+      return;
+    }
+
+    deleteUnitMutation.mutate({
+      id: deletingUnit.id,
+      options: { force: true },
     });
   };
 
@@ -927,11 +1014,7 @@ export default function Settings() {
                               type="button"
                               className="unit-delete-btn"
                               title="Birimi Sil"
-                              onClick={() => {
-                                if (window.confirm(`"${u.name}" birimini silmek istediğinize emin misiniz?`)) {
-                                  deleteUnitMutation.mutate(u.id);
-                                }
-                              }}
+                              onClick={() => handleOpenDeleteUnit(u)}
                             >
                               <Trash2 size={14} />
                             </button>
@@ -939,7 +1022,12 @@ export default function Settings() {
                         </div>
                         <div className="unit-card-meta">
                           <span>Üst Birim: <strong>{u.parent_name || "KÖK DEPARTMAN"}</strong></span>
-                          <span>{u.member_count || 0} Üye · {u.task_count || 0} Aktif Görev</span>
+                          <span>
+                            {u.member_count || 0} Üye ·{" "}
+                            {(u.total_task_count ?? u.task_count ?? 0) > (u.task_count || 0)
+                              ? `${u.task_count || 0} Aktif (${u.total_task_count} Toplam) Görev`
+                              : `${u.task_count || 0} Aktif Görev`}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1380,6 +1468,168 @@ export default function Settings() {
           </div>
         </div>
       )}
+
+      {/* BİRİM SİLME MODALI */}
+      {deletingUnit && (() => {
+        const taskTotal = deletingUnit.total_task_count ?? deletingUnit.task_count ?? 0;
+        const childTotal =
+          deletingUnit.child_unit_count ??
+          units.filter((item) => item.parent === deletingUnit.id).length;
+        const memberTotal = deletingUnit.member_count ?? 0;
+        const hasContents = taskTotal > 0 || childTotal > 0;
+        const transferCandidates = getTransferCandidates(deletingUnit);
+
+        return (
+          <div className="settings-modal-overlay">
+            <div className="settings-modal">
+              <div className="settings-modal-header">
+                <h3>Birimi Sil — {deletingUnit.name}</h3>
+                <button
+                  type="button"
+                  className="close-btn"
+                  onClick={() => {
+                    setDeletingUnit(null);
+                    setDeleteModalError(null);
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <form onSubmit={handleConfirmDeleteUnit} className="settings-modal-form">
+                {hasContents ? (
+                  <>
+                    <div className="transfer-warning-box">
+                      <AlertCircle size={18} color="#f59e0b" />
+                      <p>
+                        <strong>{deletingUnit.name}</strong> birimi boş değil: içinde{" "}
+                        <strong>{taskTotal} görev</strong>
+                        {childTotal > 0 && (
+                          <>
+                            {" "}ve <strong>{childTotal} alt birim</strong>
+                          </>
+                        )}
+                        {memberTotal > 0 && <> ({memberTotal} üye)</>} bulunuyor. Silmeden önce içeriğe ne yapılacağını seçin:
+                      </p>
+                    </div>
+
+                    <div className="unit-delete-options">
+                      <div
+                        className={`unit-delete-option ${deleteMode === "transfer" ? "selected" : ""}`}
+                        onClick={() => {
+                          if (transferCandidates.length > 0) setDeleteMode("transfer");
+                        }}
+                      >
+                        <div className="unit-delete-option-header">
+                          <input
+                            type="radio"
+                            name="unit-delete-mode"
+                            checked={deleteMode === "transfer"}
+                            disabled={transferCandidates.length === 0}
+                            onChange={() => setDeleteMode("transfer")}
+                          />
+                          <ArrowRightLeft size={15} />
+                          <span>Üst / başka birime taşı ve sil (Önerilen)</span>
+                        </div>
+                        <p className="unit-delete-option-desc">
+                          {transferCandidates.length > 0
+                            ? "Tüm görevler (bitmiş görevler dahil), alt birimler ve üyeler seçilen birime aktarılır; ardından bu birim silinir."
+                            : "Taşıma yapılabilecek başka bir birim bulunmuyor."}
+                        </p>
+                        {transferCandidates.length > 0 && deleteMode === "transfer" && (
+                          <select
+                            className="unit-delete-select"
+                            value={deleteTransferTargetId}
+                            onChange={(e) => setDeleteTransferTargetId(e.target.value)}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {transferCandidates.map((candidate) => (
+                              <option key={candidate.id} value={candidate.id}>
+                                {candidate.name}
+                                {candidate.id === deletingUnit.parent ? " (Üst Birim)" : ""}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+
+                      <div
+                        className={`unit-delete-option unit-delete-option-danger ${
+                          deleteMode === "force" ? "selected" : ""
+                        }`}
+                        onClick={() => setDeleteMode("force")}
+                      >
+                        <div className="unit-delete-option-header">
+                          <input
+                            type="radio"
+                            name="unit-delete-mode"
+                            checked={deleteMode === "force"}
+                            onChange={() => setDeleteMode("force")}
+                          />
+                          <Trash2 size={15} color="#ef4444" />
+                          <span>İçindeki her şeyle birlikte kalıcı sil</span>
+                        </div>
+                        <p className="unit-delete-option-desc">
+                          Dikkat: Bu birime (ve varsa alt birimlerine) ait{" "}
+                          <strong>{taskTotal} görev</strong>
+                          {childTotal > 0 ? ` ile ${childTotal} alt birim` : ""} kalıcı olarak silinir.
+                          Üyelerin hesapları silinmez, yalnızca birim atamaları kaldırılır.
+                        </p>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="transfer-warning-box">
+                    <AlertCircle size={18} color="#f59e0b" />
+                    <p>
+                      <strong>{deletingUnit.name}</strong> birimini kalıcı olarak silmek istediğinize
+                      emin misiniz?
+                      {memberTotal > 0 && (
+                        <> Bu birimde kayıtlı <strong>{memberTotal} üye</strong>nin birim ataması kaldırılacaktır.</>
+                      )}
+                    </p>
+                  </div>
+                )}
+
+                {deleteModalError && (
+                  <div className="settings-alert settings-alert-error">
+                    <AlertCircle size={17} />
+                    <span>{deleteModalError}</span>
+                  </div>
+                )}
+
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="btn-cancel"
+                    onClick={() => {
+                      setDeletingUnit(null);
+                      setDeleteModalError(null);
+                    }}
+                  >
+                    Vazgeç
+                  </button>
+                  <button
+                    type="submit"
+                    className={!hasContents || deleteMode === "force" ? "btn-danger" : "btn-submit"}
+                    disabled={
+                      deleteUnitMutation.isPending ||
+                      (hasContents && deleteMode === "transfer" && !deleteTransferTargetId)
+                    }
+                  >
+                    {deleteUnitMutation.isPending
+                      ? "İşleniyor..."
+                      : !hasContents
+                        ? "Birimi Sil"
+                        : deleteMode === "transfer"
+                          ? "Taşı ve Birimi Sil"
+                          : "Hepsini Kalıcı Sil"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 }
