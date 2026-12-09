@@ -242,4 +242,35 @@ class UnitAPIPermissionTest(TestCase):
         self.assertTrue(User.objects.filter(pk=self.member.id).exists())
         self.assertIsNone(self.member.unit)
 
+    def test_organization_get_allowed_for_members_and_put_patch_restricted_to_captain(self):
+        # 1. Üye organizasyonu GET ile okuyabilir ama PUT/PATCH yapamaz (403)
+        self.client.force_authenticate(user=self.member)
+        self.assertEqual(self.client.get(f'/api/v1/organizations/{self.org.id}/').status_code, 200)
+        self.assertEqual(
+            self.client.put(
+                f'/api/v1/organizations/{self.org.id}/',
+                {'name': 'Değişmiş Takım', 'slug': 'formula-org'},
+                format='json',
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f'/api/v1/organizations/{self.org.id}/',
+                {'name': 'Değişmiş Takım'},
+                format='json',
+            ).status_code,
+            403,
+        )
+
+        # 2. Captain PUT/PATCH yapabilir
+        self.client.force_authenticate(user=self.captain)
+        cap_put = self.client.put(
+            f'/api/v1/organizations/{self.org.id}/',
+            {'name': '1.5 Adana Güncel', 'slug': 'formula-org', 'season': '2026'},
+            format='json',
+        )
+        self.assertEqual(cap_put.status_code, 200)
+        self.assertEqual(cap_put.data['name'], '1.5 Adana Güncel')
+
 

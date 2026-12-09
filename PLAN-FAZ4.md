@@ -52,14 +52,14 @@ Bu dosya; Faz 3'ün tamamlanması, 4 kademeli rol hiyerarşisinin (`c1d2776`) ca
 - [ ] **Duyurular (`Announcements.tsx`) → Gerçek Backend API:**
   - Sabit mock liste, hardcoded `"captain"` rolü ve hardcoded `"Lidya Su"` yazarının kaldırılması.
   - `Announcement` modeli, CRUD endpoint'leri ve seçilen departman/birim üyelerine `Notification` (`announcement` tipi) üretimi.
-- [ ] **Backend Eksik `GET` / `PUT` Metotlarının ve Yetkilerinin Tamamlanması:**
-  - `tasks/{id}/subtasks/{subtask_id}/`: Mevcut `PATCH`/`DELETE` yanına eksik **`GET` ve `PUT`** metotlarının eklenmesi.
-  - `tasks/{id}/activities/{activity_id}/`: Tekil yorum/aktivite için **`GET` / `PUT` / `PATCH` / `DELETE`** uçlarının eklenmesi.
-  - `presence/ping/` (`PresencePingView`): Salt okuma amaçlı **`GET`** desteğinin eklenmesi (şu an sadece `POST`).
-  - `notifications/{id}/`: Tekil bildirim detayı için **`GET`** ucunun eklenmesi (şu an yalnızca `/read/` üzerinde `PUT`/`PATCH` var).
-  - `auth/me/` (`UserMeUpdateSerializer`): `PUT`/`PATCH` ile yalnızca `avatar` değil `first_name` / `last_name` alanlarının da güncellenebilmesi.
-  - `organizations/{id}/` (`OrganizationViewSet`): Mevcut `PUT`/`PATCH`/`DELETE` işlemlerine `IsCaptain` yetki kısıtının eklenmesi (şu an tüm giriş yapmış üyelere açık).
-  - `docs/API.md` ↔ `/api/docs/` senkronizasyonu: Gerçek `GET`/`PUT`/`PATCH`/`POST`/`DELETE` metotlarının (ör. çalışmayan `POST /members/` kaydının düzeltilmesi dahil) dokümanla birebir eşitlenmesi.
+- [x] **Backend Eksik `GET` / `PUT` Metotlarının ve Yetkilerinin Tamamlanması:**
+  - `tasks/{id}/subtasks/{subtask_id}/`: Mevcut `PATCH`/`DELETE` yanına eksik **`GET` ve `PUT`** metotları eklendi.
+  - `tasks/{id}/activities/{activity_id}/`: Tekil yorum/aktivite için **`GET` / `PUT` / `PATCH` / `DELETE`** uçları eklendi.
+  - `presence/ping/` (`PresencePingView`): Salt okuma amaçlı **`GET`** desteği eklendi.
+  - `notifications/{id}/` ve `/notifications/{id}/read/`: Tekil bildirim okuma (**`GET`**) ve **`PUT` / `PATCH`** güncellemesi eklendi.
+  - `auth/me/` (`UserMeUpdateSerializer`): `PUT`/`PATCH` ile `avatar` yanında `first_name` / `last_name` alanlarının da güncellenmesi sağlandı.
+  - `organizations/{id}/` (`OrganizationViewSet`): `PUT`/`PATCH`/`DELETE`/`POST` işlemlerine `IsCaptain` yetki kısıtı eklendi.
+  - `docs/API.md` ↔ `/api/docs/` senkronizasyonu tamamlandı (çalışmayan `POST /members/` kaydı kaldırılıp tüm güncel uçlar işlendi).
 - [ ] **Proje Detay Sekmelerinin Netleştirilmesi:**
   - `ProjectDashboardTab.tsx`: Geçici `budgetPreview` sabit verisinin kaldırılması veya gerçek bütçe API'sine bağlanması.
   - `ProjectFilesTab.tsx`, `ProjectWikiTab.tsx`, `ProjectMilestonesTab.tsx`, `ProjectSettingsTab.tsx`: Karar 2 doğrultusunda ya gerçek API'ye bağlanması ya da hazır olana kadar gizlenip/etiketlenmesi.

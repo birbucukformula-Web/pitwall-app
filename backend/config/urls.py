@@ -66,6 +66,7 @@ urlpatterns = [
     path('api/v1/members/transfer-captain/', CaptainTransferView.as_view(), name='transfer_captain'),
     path('api/v1/members/<int:pk>/', MemberDetailView.as_view(), name='member_detail'),
     path('api/v1/notifications/', NotificationListView.as_view(), name='notification_list'),
+    path('api/v1/notifications/<int:pk>/', NotificationReadView.as_view(), name='notification_detail'),
     path('api/v1/notifications/<int:pk>/read/', NotificationReadView.as_view(), name='notification_read'),
     path('api/v1/notifications/mark-all-read/', NotificationMarkAllReadView.as_view(), name='notification_mark_all_read'),
     path('api/v1/notifications/unread-count/', NotificationUnreadCountView.as_view(), name='notification_unread_count'),

@@ -119,10 +119,24 @@ class UserSerializer(serializers.ModelSerializer):
 
 class UserMeUpdateSerializer(serializers.ModelSerializer):
     avatar = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    first_name = serializers.CharField(required=False, allow_blank=False, max_length=150)
+    last_name = serializers.CharField(required=False, allow_blank=False, max_length=150)
 
     class Meta:
         model = User
-        fields = ('avatar',)
+        fields = ('first_name', 'last_name', 'avatar')
+
+    def validate_first_name(self, value):
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Ad alanı boş bırakılamaz.")
+        return cleaned
+
+    def validate_last_name(self, value):
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Soyad alanı boş bırakılamaz.")
+        return cleaned
 
     def validate_avatar(self, value):
         if not value:

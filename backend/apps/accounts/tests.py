@@ -812,6 +812,52 @@ class AccountTests(TestCase):
             INSECURE_DEFAULT_SECRET_KEY,
         )
 
+    def test_get_put_methods_for_presence_notifications_and_me_profile(self):
+        from apps.accounts.models import Notification
+
+        # 1. GET /api/v1/presence/ping/ son görülme zamanını güncellemeden aktif kullanıcıları döner
+        self.client.force_authenticate(user=self.user)
+        self.assertIsNone(self.user.last_seen_at)
+        presence_get = self.client.get('/api/v1/presence/ping/')
+        self.assertEqual(presence_get.status_code, status.HTTP_200_OK)
+        self.assertEqual(presence_get.data['count'], 0)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.last_seen_at)
+
+        # 2. GET/PUT /api/v1/notifications/<id>/ ve /read/
+        notif = Notification.objects.create(
+            recipient=self.user,
+            type="announcement",
+            title="Test bildirimi",
+            message="Detay metni",
+            is_read=False,
+        )
+        n_get = self.client.get(f'/api/v1/notifications/{notif.id}/')
+        self.assertEqual(n_get.status_code, status.HTTP_200_OK)
+        self.assertFalse(n_get.data['is_read'])
+
+        n_put = self.client.put(f'/api/v1/notifications/{notif.id}/', {'is_read': True}, format='json')
+        self.assertEqual(n_put.status_code, status.HTTP_200_OK)
+        self.assertTrue(n_put.data['is_read'])
+
+        n_read_get = self.client.get(f'/api/v1/notifications/{notif.id}/read/')
+        self.assertEqual(n_read_get.status_code, status.HTTP_200_OK)
+        self.assertTrue(n_read_get.data['is_read'])
+
+        # 3. PUT /api/v1/auth/me/ ile ad/soyad ve avatar güncelleme
+        me_put = self.client.put(
+            '/api/v1/auth/me/',
+            {'first_name': '  Ali  ', 'last_name': '  Can  ', 'avatar': 'blue'},
+            format='json',
+        )
+        self.assertEqual(me_put.status_code, status.HTTP_200_OK)
+        self.assertEqual(me_put.data['first_name'], 'Ali')
+        self.assertEqual(me_put.data['last_name'], 'Can')
+        self.assertEqual(me_put.data['avatar'], 'blue')
+
+        bad_me_put = self.client.put('/api/v1/auth/me/', {'first_name': '   '}, format='json')
+        self.assertEqual(bad_me_put.status_code, status.HTTP_400_BAD_REQUEST)
+
 
 
 

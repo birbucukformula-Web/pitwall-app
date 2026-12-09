@@ -30,6 +30,7 @@ urlpatterns = [
     path('members/transfer-captain/', CaptainTransferView.as_view(), name='transfer_captain'),
     path('members/<int:pk>/', MemberDetailView.as_view(), name='member_detail'),
     path('notifications/', NotificationListView.as_view(), name='notifications'),
+    path('notifications/<int:pk>/', NotificationReadView.as_view(), name='notification_detail'),
     path('notifications/<int:pk>/read/', NotificationReadView.as_view(), name='notification_read'),
     path('notifications/mark-all-read/', NotificationMarkAllReadView.as_view(), name='notification_mark_all_read'),
     path('notifications/unread-count/', NotificationUnreadCountView.as_view(), name='notification_unread_count'),

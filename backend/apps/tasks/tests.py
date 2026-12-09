@@ -502,4 +502,126 @@ class RoleBasedAccessTests(TestCase):
         })
         self.assertEqual(comment_foreign_bando.status_code, status.HTTP_404_NOT_FOUND)
 
+    def test_subtask_detail_get_and_put_and_activity_detail_crud_permissions(self):
+        from apps.tasks.models import Subtask, TaskActivity
+
+        subtask = Subtask.objects.create(task=self.task_gomulu, title="Alt adım 1", is_completed=False, order=0)
+
+        # 1. Subtask GET ve PUT (lead)
+        self.client.force_authenticate(user=self.lead_gomulu)
+        sub_get = self.client.get(f'/api/v1/tasks/{self.task_gomulu.id}/subtasks/{subtask.id}/')
+        self.assertEqual(sub_get.status_code, status.HTTP_200_OK)
+        self.assertEqual(sub_get.data['title'], "Alt adım 1")
+
+        sub_put = self.client.put(
+            f'/api/v1/tasks/{self.task_gomulu.id}/subtasks/{subtask.id}/',
+            {'title': 'Güncel Alt Adım', 'is_completed': True, 'order': 2},
+            format='json',
+        )
+        self.assertEqual(sub_put.status_code, status.HTTP_200_OK)
+        self.assertEqual(sub_put.data['title'], 'Güncel Alt Adım')
+        self.assertTrue(sub_put.data['is_completed'])
+
+        # 2. Subtask PUT (member): sadece is_completed değiştirirse 200, title değiştirirse 403
+        self.client.force_authenticate(user=self.member_gomulu)
+        member_bad_put = self.client.put(
+            f'/api/v1/tasks/{self.task_gomulu.id}/subtasks/{subtask.id}/',
+            {'title': 'Yetkisiz İsim', 'is_completed': False, 'order': 2},
+            format='json',
+        )
+        self.assertEqual(member_bad_put.status_code, status.HTTP_403_FORBIDDEN)
+
+        member_ok_put = self.client.put(
+            f'/api/v1/tasks/{self.task_gomulu.id}/subtasks/{subtask.id}/',
+            {'title': 'Güncel Alt Adım', 'is_completed': False, 'order': 2},
+            format='json',
+        )
+        self.assertEqual(member_ok_put.status_code, status.HTTP_200_OK)
+        self.assertFalse(member_ok_put.data['is_completed'])
+
+        # 3. Activity (Yorum) GET / PUT / PATCH / DELETE ve yetki kontrolleri
+        comment_res = self.client.post(
+            f'/api/v1/tasks/{self.task_gomulu.id}/activities/',
+            {'content': 'İlk yorum'},
+            format='json',
+        )
+        self.assertEqual(comment_res.status_code, status.HTTP_201_CREATED)
+        comment_id = comment_res.data['id']
+
+        act_get = self.client.get(f'/api/v1/tasks/{self.task_gomulu.id}/activities/{comment_id}/')
+        self.assertEqual(act_get.status_code, status.HTTP_200_OK)
+
+        act_put = self.client.put(
+            f'/api/v1/tasks/{self.task_gomulu.id}/activities/{comment_id}/',
+            {'content': 'Düzenlenmiş yorum'},
+            format='json',
+        )
+        self.assertEqual(act_put.status_code, status.HTTP_200_OK)
+        self.assertEqual(act_put.data['content'], 'Düzenlenmiş yorum')
+
+        # Başkasının yorumunu lead düzenleyemez (403) ama silebilir (204)
+        self.client.force_authenticate(user=self.lead_gomulu)
+        lead_edit_other = self.client.patch(
+            f'/api/v1/tasks/{self.task_gomulu.id}/activities/{comment_id}/',
+            {'content': 'Başkası değiştirdi'},
+            format='json',
+        )
+        self.assertEqual(lead_edit_other.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Otomatik sistem logu düzenlenemez / silinemez (400)
+        system_log = TaskActivity.objects.create(
+            task=self.task_gomulu,
+            user=self.lead_gomulu,
+            activity_type=TaskActivity.ActivityType.STATUS_CHANGE,
+            content='Durum değişti.',
+        )
+        self.assertEqual(
+            self.client.patch(
+                f'/api/v1/tasks/{self.task_gomulu.id}/activities/{system_log.id}/',
+                {'content': 'Değiştir'},
+                format='json',
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.delete(
+                f'/api/v1/tasks/{self.task_gomulu.id}/activities/{system_log.id}/'
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # Lead yorumu silebilir (204)
+        lead_del = self.client.delete(f'/api/v1/tasks/{self.task_gomulu.id}/activities/{comment_id}/')
+        self.assertEqual(lead_del.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(TaskActivity.objects.filter(pk=comment_id).exists())
+
+        # department_lead başka birimde kendi yazdığı çapraz yorumu PUT ve DELETE yapabilmeli
+        dept_lead = User.objects.create_user(
+            username='dept_lead_commenter',
+            email='dept_comment@pitwall.app',
+            password='pitwall123',
+            organization=self.org,
+            role='department_lead',
+            unit=self.gomulu,
+        )
+        self.client.force_authenticate(user=dept_lead)
+        cross_post = self.client.post(
+            f'/api/v1/tasks/{self.task_web.id}/activities/',
+            {'content': 'Çapraz yorum'},
+            format='json',
+        )
+        self.assertEqual(cross_post.status_code, status.HTTP_201_CREATED)
+        cross_id = cross_post.data['id']
+
+        cross_put = self.client.put(
+            f'/api/v1/tasks/{self.task_web.id}/activities/{cross_id}/',
+            {'content': 'Güncel çapraz yorum'},
+            format='json',
+        )
+        self.assertEqual(cross_put.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.client.delete(f'/api/v1/tasks/{self.task_web.id}/activities/{cross_id}/').status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
 

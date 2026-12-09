@@ -333,10 +333,10 @@ class NotificationListView(generics.ListAPIView):
         return qs.order_by('-created_at')[:100]
 
 
-class NotificationReadView(generics.UpdateAPIView):
+class NotificationReadView(generics.RetrieveUpdateAPIView):
     """
-    Tekil bir bildirimi okundu (veya okunmadı) olarak günceller.
-    PATCH /api/v1/notifications/<id>/read/
+    Tekil bir bildirimi okur (GET) veya okundu/okunmadı olarak günceller (PUT/PATCH).
+    GET/PUT/PATCH /api/v1/notifications/<id>/ ve /api/v1/notifications/<id>/read/
     """
     serializer_class = NotificationSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -345,16 +345,19 @@ class NotificationReadView(generics.UpdateAPIView):
         user = self.request.user
         return filter_accessible_notifications(
             user,
-            Notification.objects.filter(recipient=user)
+            Notification.objects.filter(recipient=user).select_related('actor', 'task')
         )
 
-    def patch(self, request, *args, **kwargs):
+    def update(self, request, *args, **kwargs):
         instance = self.get_object()
-        # Eğer istek gövdesinde is_read belirtilmişse onu kullan, yoksa True yap
         is_read = request.data.get('is_read', True)
-        instance.is_read = bool(is_read)
-        instance.save(update_fields=['is_read'])
-        serializer = self.get_serializer(instance)
+        serializer = self.get_serializer(
+            instance,
+            data={'is_read': is_read},
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
         return Response(serializer.data)
 
 

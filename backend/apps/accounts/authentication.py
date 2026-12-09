@@ -1,4 +1,5 @@
 from django.utils.translation import gettext_lazy as _
+from drf_spectacular.contrib.rest_framework_simplejwt import SimpleJWTScheme
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import AuthenticationFailed
 
@@ -17,3 +18,9 @@ class PitwallJWTAuthentication(JWTAuthentication):
                 code="token_revoked",
             )
         return user
+
+
+class PitwallJWTScheme(SimpleJWTScheme):
+    """drf-spectacular Swagger UI üzerinde Bearer JWT doğrulama tanımı."""
+    target_class = 'apps.accounts.authentication.PitwallJWTAuthentication'
+    name = 'jwtAuth'

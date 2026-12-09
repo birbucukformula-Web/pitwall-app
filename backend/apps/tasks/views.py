@@ -1,4 +1,4 @@
-from rest_framework import viewsets, views
+from rest_framework import viewsets, views, exceptions
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
@@ -43,17 +43,17 @@ class TaskViewSet(viewsets.ModelViewSet):
         # departman kaptanlarının çapraz yorum (POST /activities/) istekleri hariç tutulur.
         is_readonly_board_query = (self.action == 'list' and bool(unit_param))
         is_readonly_detail_get = (
-            self.action in ['retrieve', 'activities', 'subtasks']
+            self.action in ['retrieve', 'activities', 'activity_detail', 'subtasks', 'subtask_detail']
             and self.request.method == 'GET'
         )
-        is_cross_unit_comment_post = (
-            self.action == 'activities'
-            and self.request.method == 'POST'
+        is_cross_unit_comment_action = (
+            self.action in ['activities', 'activity_detail']
+            and (self.request.method == 'POST' or self.action == 'activity_detail')
             and user.role == 'department_lead'
         )
         visible_ids = get_visible_unit_ids(user)
         if visible_ids is not None:
-            if not is_readonly_board_query and not is_readonly_detail_get and not is_cross_unit_comment_post:
+            if not is_readonly_board_query and not is_readonly_detail_get and not is_cross_unit_comment_action:
                 # captain değil → sadece kendi erişim birimleri
                 # unit=None olan görevler görünmez (captain'a özel genel görevler)
                 queryset = queryset.filter(unit_id__in=visible_ids)
@@ -181,6 +181,47 @@ class TaskViewSet(viewsets.ModelViewSet):
         serializer = TaskActivitySerializer(activities, many=True)
         return Response(serializer.data)
 
+    @action(detail=True, methods=['get', 'put', 'patch', 'delete'], url_path=r'activities/(?P<activity_id>\d+)')
+    def activity_detail(self, request, pk=None, activity_id=None):
+        task = self.get_object()
+        activity = get_object_or_404(TaskActivity, pk=activity_id, task=task)
+
+        if request.method == 'GET':
+            return Response(TaskActivitySerializer(activity).data)
+
+        if activity.activity_type != TaskActivity.ActivityType.COMMENT:
+            raise exceptions.ValidationError(
+                "Otomatik aktivite kayıtları düzenlenemez veya silinemez."
+            )
+
+        if request.method in ('PUT', 'PATCH'):
+            if activity.user_id != request.user.id or not user_can_comment_task(request.user, task):
+                self.permission_denied(
+                    request,
+                    message="Yalnızca kendi yazdığınız yorumu düzenleyebilirsiniz."
+                )
+            content = (request.data.get('content') or '').strip()
+            if not content:
+                return Response(
+                    {"content": ["Yorum içeriği boş olamaz."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            activity.content = content
+            activity.save(update_fields=['content'])
+            return Response(TaskActivitySerializer(activity).data)
+
+        can_delete = (
+            (activity.user_id == request.user.id and user_can_comment_task(request.user, task))
+            or user_can_write_task(request.user, task)
+        )
+        if not can_delete:
+            self.permission_denied(
+                request,
+                message="Bu yorumu silme yetkiniz yok."
+            )
+        activity.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @action(detail=True, methods=['get', 'post'], url_path='subtasks')
     def subtasks(self, request, pk=None):
         task = self.get_object()
@@ -195,10 +236,13 @@ class TaskViewSet(viewsets.ModelViewSet):
         serializer = SubtaskSerializer(task.subtasks.all(), many=True)
         return Response(serializer.data)
 
-    @action(detail=True, methods=['patch', 'delete'], url_path=r'subtasks/(?P<subtask_id>\d+)')
+    @action(detail=True, methods=['get', 'put', 'patch', 'delete'], url_path=r'subtasks/(?P<subtask_id>\d+)')
     def subtask_detail(self, request, pk=None, subtask_id=None):
         task = self.get_object()
         subtask = get_object_or_404(Subtask, pk=subtask_id, task=task)
+
+        if request.method == 'GET':
+            return Response(SubtaskSerializer(subtask).data)
 
         if request.method == 'DELETE':
             self.check_write_permission(task=task)
@@ -206,16 +250,30 @@ class TaskViewSet(viewsets.ModelViewSet):
             return Response(status=status.HTTP_204_NO_CONTENT)
 
         if request.user.role == 'member':
-            requested_fields = set(request.data.keys())
-            if not requested_fields.issubset({'is_completed'}):
-                self.permission_denied(
-                    request,
-                    message="Üyeler yalnızca alt görev tamamlama durumunu değiştirebilir."
-                )
+            if request.method == 'PATCH':
+                requested_fields = set(request.data.keys())
+                if not requested_fields.issubset({'is_completed'}):
+                    self.permission_denied(
+                        request,
+                        message="Üyeler yalnızca alt görev tamamlama durumunu değiştirebilir."
+                    )
+            else:
+                if (
+                    request.data.get('title', subtask.title) != subtask.title
+                    or request.data.get('order', subtask.order) != subtask.order
+                ):
+                    self.permission_denied(
+                        request,
+                        message="Üyeler yalnızca alt görev tamamlama durumunu değiştirebilir."
+                    )
         else:
             self.check_write_permission(task=task)
 
-        serializer = SubtaskSerializer(subtask, data=request.data, partial=True)
+        serializer = SubtaskSerializer(
+            subtask,
+            data=request.data,
+            partial=(request.method == 'PATCH'),
+        )
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)

@@ -1,6 +1,5 @@
 from django.db import transaction
 from rest_framework import viewsets, exceptions
-from rest_framework.permissions import IsAuthenticated
 from .models import Organization, Project, Unit
 from .serializers import OrganizationSerializer, ProjectSerializer, UnitSerializer
 from apps.tasks.models import Task
@@ -15,7 +14,11 @@ from apps.accounts.permissions import (
 
 class OrganizationViewSet(viewsets.ModelViewSet):
     serializer_class = OrganizationSerializer
-    permission_classes = [IsAuthenticated]
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [IsAuthenticatedOrgMember(), IsCaptain()]
+        return [IsAuthenticatedOrgMember()]
 
     def get_queryset(self):
         user = self.request.user
