@@ -49,15 +49,75 @@
 }
 
 .gantt-toolbar {
-  min-height: 58px;
+  position: relative;
+  z-index: 5;
+
+  min-height: 48px;
 
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
 
-  gap: 20px;
+  gap: 14px 20px;
 
-  padding: 0 2px 12px;
+  padding: 0 2px 14px;
+}
+
+.gantt-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gantt-month-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gantt-nav-btn,
+.gantt-today-btn {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  background: var(--surface-soft);
+  color: var(--text);
+
+  border: 1px solid var(--border);
+  border-radius: 8px;
+
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.gantt-nav-btn {
+  width: 32px;
+  padding: 0;
+}
+
+.gantt-today-btn {
+  padding: 0 11px;
+}
+
+.gantt-nav-btn:hover:not(:disabled),
+.gantt-today-btn:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+
+.gantt-today-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .gantt-month {
@@ -91,25 +151,13 @@
 
   width: 100%;
 
-  /*
-    Tooltip için üstte gerçek alan oluşturuyoruz.
-    Böylece tooltip scroll alanından dışarı çıkıp
-    kırpılmıyor.
-  */
-  padding-top: 92px;
-  margin-top: -92px;
-
   overflow-x: auto;
   overflow-y: hidden;
 
+  background: var(--surface);
+
   border: 1px solid var(--border);
   border-radius: 10px;
-
-  /*
-    Üstte oluşturduğumuz tooltip alanında
-    border görünmesin diye görsel dengeleme.
-  */
-  border-top-color: transparent;
 
   scrollbar-width: thin;
   scrollbar-color:
@@ -135,19 +183,16 @@
 ========================= */
 
 .gantt-table {
-  --gantt-task-column: 270px;
+  --gantt-task-column: 250px;
 
   position: relative;
 
   width: 100%;
-  min-width: 1080px;
+  min-width: 1120px;
 
   background: var(--surface);
 
   overflow: visible;
-
-  border-top: 1px solid var(--border);
-  border-radius: 10px 10px 0 0;
 }
 
 /* =========================
@@ -173,11 +218,16 @@
 }
 
 .gantt-task-column-head {
+  position: sticky;
+  left: 0;
+  z-index: 25;
+
   display: flex;
   align-items: center;
 
   padding: 0 14px;
 
+  background: var(--surface);
   color: var(--text-muted);
 
   font-size: 12px;
@@ -308,6 +358,10 @@
 ========================= */
 
 .gantt-task-column {
+  position: sticky;
+  left: 0;
+  z-index: 20;
+
   min-width: 0;
 
   display: flex;
@@ -406,6 +460,16 @@
     1px solid var(--border);
 }
 
+.gantt-grid-cell.today {
+  background:
+    rgba(
+      220,
+      38,
+      38,
+      0.06
+    );
+}
+
 /* =========================
    TASK BAR
 ========================= */
@@ -422,17 +486,23 @@
   align-items: center;
   justify-content: center;
 
-  min-width: 30px;
+  min-width: 0;
+  box-sizing: border-box;
 
   padding: 0 8px;
 
   border-radius: 6px;
 
+  font: inherit;
+  text-align: center;
+  appearance: none;
+  -webkit-appearance: none;
+
   transform: translateY(-50%);
 
-  cursor: default;
+  cursor: pointer;
 
-  overflow: visible;
+  overflow: hidden;
 
   transition:
     filter 0.15s ease,
@@ -662,13 +732,10 @@
 ========================= */
 
 .gantt-tooltip {
-  position: absolute;
+  position: fixed;
   z-index: 9999;
 
-  left: 50%;
-  bottom: calc(100% + 10px);
-
-  width: 230px;
+  width: 240px;
 
   padding: 12px 14px;
 
@@ -682,40 +749,38 @@
     0 12px 32px
     rgba(0, 0, 0, 0.16);
 
-  opacity: 0;
-  visibility: hidden;
-
-  transform:
-    translateX(-50%)
-    translateY(4px);
-
   pointer-events: none;
 
   text-align: left;
+}
 
-  transition:
-    opacity 0.14s ease,
-    visibility 0.14s ease,
-    transform 0.14s ease;
+.gantt-tooltip-floating.above {
+  transform: translate(-50%, -100%);
+}
+
+.gantt-tooltip-floating.below {
+  transform: translate(-50%, 0);
 }
 
 /* =========================
    TOOLTIP ARROW
 ========================= */
 
-.gantt-tooltip::after {
+.gantt-tooltip-floating::after {
   content: "";
 
   position: absolute;
 
   left: 50%;
-  top: auto;
-  bottom: -5px;
 
   width: 9px;
   height: 9px;
 
   background: var(--surface);
+}
+
+.gantt-tooltip-floating.above::after {
+  bottom: -5px;
 
   border-right:
     1px solid var(--border);
@@ -727,18 +792,17 @@
     rotate(45deg);
 }
 
-/* =========================
-   TOOLTIP HOVER
-========================= */
+.gantt-tooltip-floating.below::after {
+  top: -5px;
 
-.gantt-bar:hover
-  .gantt-tooltip {
-  opacity: 1;
-  visibility: visible;
+  border-left:
+    1px solid var(--border);
+  border-top:
+    1px solid var(--border);
 
   transform:
     translateX(-50%)
-    translateY(0);
+    rotate(45deg);
 }
 
 /* =========================
@@ -884,11 +948,30 @@
 
 [data-theme="dark"]
   .gantt-task-column-head {
+  background: #1b1b1e;
+
   color:
     rgba(255, 255, 255, 0.55);
 
   border-right-color:
     rgba(255, 255, 255, 0.09);
+}
+
+[data-theme="dark"]
+  .gantt-nav-btn,
+[data-theme="dark"]
+  .gantt-today-btn {
+  background: #1f1f23;
+  color: rgba(255, 255, 255, 0.88);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"]
+  .gantt-nav-btn:hover:not(:disabled),
+[data-theme="dark"]
+  .gantt-today-btn:hover:not(:disabled) {
+  background: #28282d;
+  border-color: #d83c3c;
 }
 
 [data-theme="dark"]
@@ -973,6 +1056,12 @@
   .gantt-grid-cell.week-start {
   border-left-color:
     rgba(255, 255, 255, 0.085);
+}
+
+[data-theme="dark"]
+  .gantt-grid-cell.today {
+  background:
+    rgba(216, 60, 60, 0.08);
 }
 
 /* -------------------------
@@ -1083,13 +1172,25 @@
 }
 
 [data-theme="dark"]
-  .gantt-tooltip::after {
+  .gantt-tooltip-floating::after {
   background: #252528;
+}
 
+[data-theme="dark"]
+  .gantt-tooltip-floating.above::after {
   border-right-color:
     rgba(255, 255, 255, 0.11);
 
   border-bottom-color:
+    rgba(255, 255, 255, 0.11);
+}
+
+[data-theme="dark"]
+  .gantt-tooltip-floating.below::after {
+  border-left-color:
+    rgba(255, 255, 255, 0.11);
+
+  border-top-color:
     rgba(255, 255, 255, 0.11);
 }
 
@@ -1222,6 +1323,7 @@
 
   .mobile-schedule-actions {
     display: flex;
+    align-items: center;
 
     gap: 7px;
   }
@@ -1247,6 +1349,18 @@
     border-radius: 10px;
 
     cursor: pointer;
+  }
+
+  .mobile-schedule-actions button.mobile-schedule-today-btn {
+    width: auto;
+    padding: 0 10px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .mobile-schedule-actions button:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .mobile-schedule-week {
@@ -1332,6 +1446,8 @@
     position: relative;
 
     min-width: 0;
+    display: flex;
+    flex-direction: column;
 
     padding-bottom: 9px;
   }
@@ -1630,13 +1746,6 @@
 
 
 /* TIKLANABİLİR GANTT GÖREVLERİ */
-
-.gantt-bar {
-  cursor: pointer;
-  border: none;
-  text-align: left;
-  font: inherit;
-}
 
 .mobile-schedule-task {
   cursor: pointer;

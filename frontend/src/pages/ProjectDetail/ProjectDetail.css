@@ -229,9 +229,9 @@
 }
 
 .project-tab-content-area {
-
+  min-width: 0;
+  width: 100%;
   min-height: 400px;
-
 }
 
 .tab-pane {

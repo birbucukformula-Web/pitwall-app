@@ -1,4 +1,3 @@
-
 import { useMemo, useState } from "react";
 import {
   CalendarDays,
@@ -23,6 +22,13 @@ type TimelineTask = Task & {
   end: Date;
 };
 
+type HoveredTooltip = {
+  task: TimelineTask;
+  left: number;
+  top: number;
+  placeBelow: boolean;
+};
+
 const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: "Yapılacak",
   in_progress: "Devam Ediyor",
@@ -44,6 +50,14 @@ function normalizeDate(date: Date): Date {
     date.getMonth(),
     date.getDate()
   );
+}
+
+function getMonthStart(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+function addMonths(date: Date, amount: number): Date {
+  return new Date(date.getFullYear(), date.getMonth() + amount, 1);
 }
 
 function parseDate(value: string): Date {
@@ -98,8 +112,6 @@ function getPriorityLabel(
   );
 }
 
-
-
 export default function ProjectCalendarTab({
   project,
   tasks,
@@ -113,21 +125,37 @@ export default function ProjectCalendarTab({
   const [selectedTaskId, setSelectedTaskId] =
     useState<number | null>(null);
 
+  const [hoveredTooltip, setHoveredTooltip] =
+    useState<HoveredTooltip | null>(null);
+
+  const [desktopMonthSelection, setDesktopMonthSelection] = useState<{
+    projectName: string;
+    month: Date;
+  } | null>(null);
+
+  const [mobileSelection, setMobileSelection] = useState<{
+    projectName: string;
+    startDate: Date;
+  } | null>(null);
+
   const selectedTask =
     tasks.find((task) => task.id === selectedTaskId) ??
     null;
 
   const timelineTasks = useMemo<TimelineTask[]>(() => {
     return tasks
-      .filter((task) => Boolean(task.due_date))
+      .filter((task) => Boolean(task.start_date || task.due_date))
       .map((task) => {
-        const end = parseDate(
-          String(task.due_date)
-        );
-
-        const start = task.start_date
+        const parsedStart = task.start_date
           ? parseDate(String(task.start_date))
-          : new Date(end);
+          : null;
+        const parsedEnd = task.due_date
+          ? parseDate(String(task.due_date))
+          : null;
+
+        const start = parsedStart ?? parsedEnd ?? today;
+        const rawEnd = parsedEnd ?? parsedStart ?? today;
+        const end = rawEnd < start ? start : rawEnd;
 
         return {
           ...task,
@@ -138,24 +166,43 @@ export default function ProjectCalendarTab({
       .filter(
         (task) =>
           !Number.isNaN(task.start.getTime()) &&
-          !Number.isNaN(task.end.getTime()) &&
-          task.start <= task.end
+          !Number.isNaN(task.end.getTime())
       )
       .sort(
         (a, b) =>
-          a.start.getTime() - b.start.getTime()
+          a.start.getTime() - b.start.getTime() || a.id - b.id
       );
-  }, [tasks]);
+  }, [tasks, today]);
 
   /*
    * DESKTOP GANTT
    */
 
-  const referenceDate =
-    timelineTasks[0]?.start ?? today;
+  const defaultDesktopMonth = useMemo(() => {
+    const currentMonthStart = getMonthStart(today);
+    const currentMonthEnd = new Date(
+      today.getFullYear(),
+      today.getMonth() + 1,
+      0
+    );
+    const hasTaskThisMonth = timelineTasks.some(
+      (task) =>
+        task.end >= currentMonthStart &&
+        task.start <= currentMonthEnd
+    );
+    if (hasTaskThisMonth || timelineTasks.length === 0) {
+      return currentMonthStart;
+    }
+    return getMonthStart(timelineTasks[0].start);
+  }, [timelineTasks, today]);
 
-  const year = referenceDate.getFullYear();
-  const month = referenceDate.getMonth();
+  const activeDesktopMonth =
+    desktopMonthSelection?.projectName === project.name
+      ? desktopMonthSelection.month
+      : defaultDesktopMonth;
+
+  const year = activeDesktopMonth.getFullYear();
+  const month = activeDesktopMonth.getMonth();
 
   const daysInMonth = new Date(
     year,
@@ -217,18 +264,13 @@ export default function ProjectCalendarTab({
     const startDay = visibleStart.getDate();
     const endDay = visibleEnd.getDate();
 
+    const leftPercent = ((startDay - 1) / daysInMonth) * 100;
+    const widthPercent =
+      (Math.max(endDay - startDay + 1, 1) / daysInMonth) * 100;
+
     return {
-      left: `${
-        ((startDay - 1) / daysInMonth) * 100
-      }%`,
-      width: `${
-        (Math.max(
-          endDay - startDay + 1,
-          1
-        ) /
-          daysInMonth) *
-        100
-      }%`,
+      left: `calc(${leftPercent}% + 2px)`,
+      width: `calc(${widthPercent}% - 4px)`,
     };
   }
 
@@ -238,16 +280,50 @@ export default function ProjectCalendarTab({
       task.start <= monthEnd
   );
 
+  function previousDesktopMonth() {
+    setHoveredTooltip(null);
+    setDesktopMonthSelection({
+      projectName: project.name,
+      month: addMonths(activeDesktopMonth, -1),
+    });
+  }
+
+  function nextDesktopMonth() {
+    setHoveredTooltip(null);
+    setDesktopMonthSelection({
+      projectName: project.name,
+      month: addMonths(activeDesktopMonth, 1),
+    });
+  }
+
+  function goToCurrentDesktopMonth() {
+    setHoveredTooltip(null);
+    setDesktopMonthSelection({
+      projectName: project.name,
+      month: getMonthStart(today),
+    });
+  }
+
   /*
    * MOBILE GANTT
    */
 
-  const [mobileStartDate, setMobileStartDate] =
-    useState<Date>(() =>
-      normalizeDate(
-        timelineTasks[0]?.start ?? new Date()
-      )
+  const defaultMobileStart = useMemo(() => {
+    const todayWindowEnd = addDays(today, MOBILE_DAY_COUNT - 1);
+    const hasTaskNearToday = timelineTasks.some(
+      (task) =>
+        task.end >= today && task.start <= todayWindowEnd
     );
+    if (hasTaskNearToday || timelineTasks.length === 0) {
+      return today;
+    }
+    return normalizeDate(timelineTasks[0].start);
+  }, [timelineTasks, today]);
+
+  const mobileStartDate =
+    mobileSelection?.projectName === project.name
+      ? mobileSelection.startDate
+      : defaultMobileStart;
 
   const mobileDays = useMemo(
     () =>
@@ -274,18 +350,50 @@ export default function ProjectCalendarTab({
     formatMonth(mobileStartDate);
 
   function previousMobileWindow() {
-    setMobileStartDate((current) =>
-      addDays(current, -MOBILE_DAY_COUNT)
-    );
+    setMobileSelection({
+      projectName: project.name,
+      startDate: addDays(mobileStartDate, -MOBILE_DAY_COUNT),
+    });
   }
 
   function nextMobileWindow() {
-    setMobileStartDate((current) =>
-      addDays(current, MOBILE_DAY_COUNT)
+    setMobileSelection({
+      projectName: project.name,
+      startDate: addDays(mobileStartDate, MOBILE_DAY_COUNT),
+    });
+  }
+
+  function goToCurrentMobileWindow() {
+    setMobileSelection({
+      projectName: project.name,
+      startDate: today,
+    });
+  }
+
+  function showBarTooltip(
+    task: TimelineTask,
+    target: HTMLElement
+  ) {
+    const rect = target.getBoundingClientRect();
+    const halfWidth = 120;
+    const viewportWidth =
+      typeof window !== "undefined" ? window.innerWidth : 1280;
+    const rawCenter = rect.left + rect.width / 2;
+    const clampedLeft = Math.min(
+      Math.max(rawCenter, halfWidth + 12),
+      viewportWidth - halfWidth - 12
     );
+    const placeBelow = rect.top < 175;
+    setHoveredTooltip({
+      task,
+      left: clampedLeft,
+      top: placeBelow ? rect.bottom + 10 : rect.top - 10,
+      placeBelow,
+    });
   }
 
   function openTask(taskId: number) {
+    setHoveredTooltip(null);
     setSelectedTaskId(taskId);
   }
 
@@ -312,34 +420,69 @@ export default function ProjectCalendarTab({
       {/* DESKTOP GANTT */}
 
       <div className="gantt-desktop">
-        {visibleTasks.length === 0 ? (
-          <div className="gantt-empty">
-            <CalendarDays size={30} />
+        <div className="gantt-card">
+          <div className="gantt-toolbar">
+            <div className="gantt-toolbar-left">
+              <div className="gantt-month-nav">
+                <button
+                  type="button"
+                  className="gantt-nav-btn"
+                  onClick={previousDesktopMonth}
+                  aria-label="Önceki ay"
+                  title="Önceki ay"
+                >
+                  <ChevronLeft size={16} />
+                </button>
 
-            <strong>
-              Bu ay için planlanmış görev
-              bulunmuyor.
-            </strong>
+                <button
+                  type="button"
+                  className="gantt-today-btn"
+                  onClick={goToCurrentDesktopMonth}
+                  disabled={isCurrentMonth}
+                >
+                  Bugün
+                </button>
 
-            <span>
-              Başlangıç ve teslim tarihi
-              bulunan görevler burada
-              görüntülenecek.
-            </span>
-          </div>
-        ) : (
-          <div className="gantt-card">
-            <div className="gantt-toolbar">
+                <button
+                  type="button"
+                  className="gantt-nav-btn"
+                  onClick={nextDesktopMonth}
+                  aria-label="Sonraki ay"
+                  title="Sonraki ay"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+
               <span className="gantt-month">
                 {monthName}
               </span>
-
-              <span className="gantt-task-count">
-                {visibleTasks.length} görev
-              </span>
             </div>
 
-            <div className="gantt-scroll">
+            <span className="gantt-task-count">
+              Bu ay {visibleTasks.length} görev · Toplam {timelineTasks.length}
+            </span>
+          </div>
+
+          {visibleTasks.length === 0 ? (
+            <div className="gantt-empty">
+              <CalendarDays size={30} />
+
+              <strong>
+                {monthName} için planlanmış görev bulunmuyor.
+              </strong>
+
+              <span>
+                {timelineTasks.length > 0
+                  ? "Diğer aylardaki görevleri görmek için üstteki oklarla aylar arasında geçiş yapabilirsin."
+                  : "Başlangıç veya teslim tarihi girilmiş görevler burada zaman çizelgesinde görüntülenecek."}
+              </span>
+            </div>
+          ) : (
+            <div
+              className="gantt-scroll"
+              onScroll={() => setHoveredTooltip(null)}
+            >
               <div className="gantt-table">
                 <div className="gantt-head">
                   <div className="gantt-task-column gantt-task-column-head">
@@ -350,7 +493,7 @@ export default function ProjectCalendarTab({
                     className="gantt-days"
                     style={{
                       gridTemplateColumns:
-                        `repeat(${daysInMonth}, minmax(28px, 1fr))`,
+                        `repeat(${daysInMonth}, minmax(30px, 1fr))`,
                     }}
                   >
                     {days.map((day) => {
@@ -402,7 +545,7 @@ export default function ProjectCalendarTab({
                           />
 
                           <div className="gantt-task-info">
-                            <strong>
+                            <strong title={task.title}>
                               {task.title}
                             </strong>
 
@@ -418,7 +561,7 @@ export default function ProjectCalendarTab({
                           className="gantt-track"
                           style={{
                             gridTemplateColumns:
-                              `repeat(${daysInMonth}, minmax(28px, 1fr))`,
+                              `repeat(${daysInMonth}, minmax(30px, 1fr))`,
                           }}
                         >
                           {days.map((day) => {
@@ -438,6 +581,9 @@ export default function ProjectCalendarTab({
                                   isMonday
                                     ? "week-start"
                                     : "",
+                                  todayDay === day
+                                    ? "today"
+                                    : "",
                                 ]
                                   .filter(Boolean)
                                   .join(" ")}
@@ -452,55 +598,19 @@ export default function ProjectCalendarTab({
                             onClick={() =>
                               openTask(task.id)
                             }
+                            onMouseEnter={(event) =>
+                              showBarTooltip(task, event.currentTarget)
+                            }
+                            onMouseLeave={() => setHoveredTooltip(null)}
+                            onFocus={(event) =>
+                              showBarTooltip(task, event.currentTarget)
+                            }
+                            onBlur={() => setHoveredTooltip(null)}
                             aria-label={`${task.title} görev detayını aç`}
                           >
                             <span className="gantt-bar-label">
                               {task.title}
                             </span>
-
-                            <div className="gantt-tooltip">
-                              <div className="gantt-tooltip-header">
-                                <span
-                                  className={`gantt-tooltip-dot ${task.status}`}
-                                />
-
-                                <strong>
-                                  {task.title}
-                                </strong>
-                              </div>
-
-                              <span className="gantt-tooltip-status">
-                                {getStatusLabel(
-                                  task.status
-                                )}
-                              </span>
-
-                              <div className="gantt-tooltip-divider" />
-
-                              <div className="gantt-tooltip-row">
-                                <span>
-                                  Tarih
-                                </span>
-
-                                <strong>
-                                  {formatDate(task.start)}
-                                  {" – "}
-                                  {formatDate(task.end)}
-                                </strong>
-                              </div>
-
-                              <div className="gantt-tooltip-row">
-                                <span>
-                                  Öncelik
-                                </span>
-
-                                <strong>
-                                  {getPriorityLabel(
-                                    task.priority
-                                  )}
-                                </strong>
-                              </div>
-                            </div>
                           </button>
                         </div>
                       </div>
@@ -509,29 +619,29 @@ export default function ProjectCalendarTab({
                 </div>
               </div>
             </div>
+          )}
 
-            <div className="gantt-legend">
-              {(
-                Object.keys(
-                  STATUS_LABELS
-                ) as TaskStatus[]
-              ).map((status) => (
-                <div
-                  className="gantt-legend-item"
-                  key={status}
-                >
-                  <i
-                    className={`gantt-legend-dot ${status}`}
-                  />
+          <div className="gantt-legend">
+            {(
+              Object.keys(
+                STATUS_LABELS
+              ) as TaskStatus[]
+            ).map((status) => (
+              <div
+                className="gantt-legend-item"
+                key={status}
+              >
+                <i
+                  className={`gantt-legend-dot ${status}`}
+                />
 
-                  <span>
-                    {STATUS_LABELS[status]}
-                  </span>
-                </div>
-              ))}
-            </div>
+                <span>
+                  {STATUS_LABELS[status]}
+                </span>
+              </div>
+            ))}
           </div>
-        )}
+        </div>
       </div>
 
       {/* MOBILE GANTT */}
@@ -558,6 +668,15 @@ export default function ProjectCalendarTab({
                   aria-label="Önceki hafta"
                 >
                   <ChevronLeft size={18} />
+                </button>
+
+                <button
+                  type="button"
+                  className="mobile-schedule-today-btn"
+                  onClick={goToCurrentMobileWindow}
+                  disabled={isSameDay(mobileStartDate, today)}
+                >
+                  Bugün
                 </button>
 
                 <button
@@ -690,6 +809,55 @@ export default function ProjectCalendarTab({
           </div>
         </div>
       </div>
+
+      {/* FLOATING HOVER TOOLTIP (CLIPPING YOK) */}
+
+      {hoveredTooltip && (
+        <div
+          className={`gantt-tooltip gantt-tooltip-floating ${
+            hoveredTooltip.placeBelow ? "below" : "above"
+          }`}
+          style={{
+            left: `${hoveredTooltip.left}px`,
+            top: `${hoveredTooltip.top}px`,
+          }}
+          role="tooltip"
+        >
+          <div className="gantt-tooltip-header">
+            <span
+              className={`gantt-tooltip-dot ${hoveredTooltip.task.status}`}
+            />
+
+            <strong>
+              {hoveredTooltip.task.title}
+            </strong>
+          </div>
+
+          <span className="gantt-tooltip-status">
+            {getStatusLabel(hoveredTooltip.task.status)}
+          </span>
+
+          <div className="gantt-tooltip-divider" />
+
+          <div className="gantt-tooltip-row">
+            <span>Tarih</span>
+
+            <strong>
+              {formatDate(hoveredTooltip.task.start)}
+              {" – "}
+              {formatDate(hoveredTooltip.task.end)}
+            </strong>
+          </div>
+
+          <div className="gantt-tooltip-row">
+            <span>Öncelik</span>
+
+            <strong>
+              {getPriorityLabel(hoveredTooltip.task.priority)}
+            </strong>
+          </div>
+        </div>
+      )}
 
       {/* ORİJİNAL SAĞDAN AÇILAN GÖREV PANELİ */}
 
